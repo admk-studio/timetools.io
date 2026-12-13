@@ -181,9 +181,11 @@ Everything is optional; defaults give a working server.
 
 - **Time zones** — the canonical zone list is generated from IANA's
   `zone1970.tab` and compiled in, with a curated alias table for the
-  names people actually type. Zone data itself comes embedded via Go's
-  `time/tzdata`, so the binary is self-contained even in an empty
-  container.
+  names people actually type. The zone rules themselves come from a
+  bundled copy of the IANA tz database (`internal/tz/zoneinfo.zip`,
+  currently release 2026f) embedded in the binary, so it is
+  self-contained even in an empty container and picks up a tz release
+  without waiting for a Go release.
 - **Next clock change** — Go doesn't expose the zone transition table,
   so the server probes forward and binary-searches the exact second the
   offset changes. That's how it can say *clocks go back 1h on Sun,

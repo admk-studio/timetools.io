@@ -5,6 +5,8 @@
 // Usage:
 //
 //	go run ./gen/zones -tab /usr/share/zoneinfo/zone1970.tab > internal/tz/zones_gen.go
+//
+// Country names come from iso3166.tab next to the zone table.
 package main
 
 import (
@@ -13,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +23,15 @@ import (
 
 func main() {
 	tab := flag.String("tab", "/usr/share/zoneinfo/zone1970.tab", "path to zone1970.tab")
+	iso := flag.String("iso", "", "path to iso3166.tab (default: next to -tab)")
 	flag.Parse()
+	if *iso == "" {
+		*iso = filepath.Join(filepath.Dir(*tab), "iso3166.tab")
+	}
+	countries, err := readCountries(*iso)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	f, err := os.Open(*tab)
 	if err != nil {
@@ -87,6 +98,40 @@ func main() {
 			z.name, z.countries, trimFloat(z.lat), trimFloat(z.lon))
 	}
 	fmt.Println("}")
+	fmt.Println()
+	fmt.Println("// countryNames maps ISO 3166 codes to names, from iso3166.tab.")
+	fmt.Println("var countryNames = map[string]string{")
+	codes := make([]string, 0, len(countries))
+	for code := range countries {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		fmt.Printf("\t%q: %q,\n", code, countries[code])
+	}
+	fmt.Println("}")
+}
+
+func readCountries(path string) (map[string]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	names := map[string]string{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		code, name, ok := strings.Cut(line, "\t")
+		if !ok {
+			return nil, fmt.Errorf("malformed line in %s: %q", path, line)
+		}
+		names[code] = strings.TrimSpace(name)
+	}
+	return names, sc.Err()
 }
 
 // parseISO6709 handles the two coordinate forms used by zone1970.tab:

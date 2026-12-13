@@ -10,13 +10,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	// The binary must work in a scratch container and on hosts without
-	// /usr/share/zoneinfo, so ship the zone database inside it.
+	// Fallback for names missing from the bundled archive (tzdata.go).
 	_ "time/tzdata"
 )
 
+//go:generate go run ../../gen/tzzip -out zoneinfo.zip
 //go:generate sh -c "go run ../../gen/zones > zones_gen.go"
-//go:generate sh -c "go run ../../gen/tznames > names_gen.go"
+//go:generate sh -c "go run ../../gen/tznames -zip zoneinfo.zip > names_gen.go"
 //go:generate gofmt -w zones_gen.go names_gen.go
 
 // Zone is one canonical IANA zone from zone1970.tab. The coordinates are
@@ -56,9 +56,15 @@ func loadLocation(name string) (*time.Location, error) {
 	if v, ok := locCache.Load(name); ok {
 		return v.(*time.Location), nil
 	}
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		return nil, err
+	loc, ok := (*time.Location)(nil), false
+	if name != "UTC" {
+		loc, ok = loadBundled(name)
+	}
+	if !ok {
+		var err error
+		if loc, err = time.LoadLocation(name); err != nil {
+			return nil, err
+		}
 	}
 	locCache.Store(name, loc)
 	return loc, nil
@@ -365,4 +371,35 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// SameCountry returns the name of the zone's principal country (the first
+// code in zone1970.tab) and the other canonical zones whose principal
+// country is the same, in name order. Zones outside zone1970.tab return
+// an empty result.
+func SameCountry(zoneName string) (country string, others []Zone) {
+	z, ok := zoneByName(zoneName)
+	if !ok {
+		return "", nil
+	}
+	code, _, _ := strings.Cut(z.Countries, ",")
+	for _, o := range zones {
+		if o.Name == zoneName {
+			continue
+		}
+		if c, _, _ := strings.Cut(o.Countries, ","); c == code {
+			others = append(others, o)
+		}
+	}
+	return countryNames[code], others
+}
+
+// Label is the zone name without its continent, for link text:
+// "America/Indiana/Indianapolis" → "Indiana/Indianapolis".
+func (z Zone) Label() string {
+	_, rest, ok := strings.Cut(z.Name, "/")
+	if !ok {
+		rest = z.Name
+	}
+	return strings.ReplaceAll(rest, "_", " ")
 }

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/admk-studio/timetools.io/internal/render"
 	"github.com/admk-studio/timetools.io/internal/solar"
+	"github.com/admk-studio/timetools.io/internal/tz"
 )
 
 //go:embed templates/*.html
@@ -33,6 +35,14 @@ type pageData struct {
 	Query       string
 	Suggestions []string
 	Converter   *converterData
+	Country     string     // single-city pages: the zone's country
+	Related     []zoneLink // single-city pages: other zones in that country
+}
+
+// zoneLink is a link to another zone's page.
+type zoneLink struct {
+	Href  string
+	Label string
 }
 
 // cityView is one city pre-formatted for the template. TZ is set when
@@ -52,6 +62,7 @@ type cityView struct {
 	Sunset     string
 	Daylight   string
 	Change     string
+	Convert    string // converter link with this place preselected
 }
 
 func (s *Server) pageBase(title, desc string) pageData {
@@ -83,8 +94,22 @@ func (s *Server) citiesData(cities []render.City) pageData {
 		names[i] = c.Name
 		views[i] = newCityView(c)
 	}
-	d := s.pageBase(strings.Join(names, ", ")+" — "+s.cfg.BaseURL,
-		"Current local time in "+strings.Join(names, ", ")+".")
+	var d pageData
+	if len(cities) == 1 {
+		c := cities[0]
+		d = s.pageBase("Current Time in "+c.Name+" — "+s.cfg.BaseURL,
+			"Current local time in "+c.Name+" ("+c.Zone+"): UTC offset, daylight saving status, the next clock change, and today's sunrise and sunset.")
+		country, others := tz.SameCountry(c.Zone)
+		if len(others) > 0 {
+			d.Country = country
+			for _, z := range others {
+				d.Related = append(d.Related, zoneLink{Href: "/" + z.Name, Label: z.Label()})
+			}
+		}
+	} else {
+		d = s.pageBase(strings.Join(names, ", ")+" — "+s.cfg.BaseURL,
+			"Current local time in "+strings.Join(names, ", ")+", side by side: UTC offsets, time differences, daylight saving status and the next clock changes.")
+	}
 	d.Cities = views
 	return d
 }
@@ -105,6 +130,17 @@ func newCityView(c render.City) cityView {
 		Time:       c.Now.Format("15:04:05"),
 		Date:       c.Now.Format("Monday, 2 January 2006"),
 		Offset:     "UTC" + fmtOffsetHTML(offset),
+	}
+	// Prefill the converter with this place. IANA names always resolve;
+	// fixed offsets resolve by their display name. The converter's default
+	// destination is New York, so New York itself converts to London.
+	from := c.Name
+	if strings.Contains(c.Zone, "/") {
+		from = c.Zone
+	}
+	v.Convert = "/timezone-converter?from=" + url.QueryEscape(from)
+	if c.Zone == "America/New_York" {
+		v.Convert += "&to=London"
 	}
 	// Browsers' Intl API understands IANA names and plain "UTC", but not
 	// our synthetic fixed-offset names.

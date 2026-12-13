@@ -261,3 +261,67 @@ func TestAllIANAZoneNames(t *testing.T) {
 		}
 	}
 }
+
+func TestBundledTZData(t *testing.T) {
+	if DataVersion() == "" {
+		t.Fatal("bundled tz archive has no release version")
+	}
+	// Rule changes from tz 2025b-2026f. These must hold regardless of the
+	// Go toolchain's own tzdata, so they load from the bundled archive.
+	at := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		zone string
+		want int // seconds east of UTC on 2026-12-15
+	}{
+		{"America/Vancouver", -7 * 3600}, // permanent -07 since 2026-03-09
+		{"America/Edmonton", -6 * 3600},  // permanent -06 since 2026-06-18
+		{"America/Inuvik", -6 * 3600},    // permanent -06, no 2026-11-01 fall back
+		{"America/Winnipeg", -5 * 3600},  // permanent -05, no 2026-11-01 fall back
+		{"Africa/Casablanca", 0},         // permanent +00 since 2026-09-20
+		{"America/Havana", -4 * 3600},    // stays on -04 through 2027-11-07
+		{"America/Coyhaique", -3 * 3600}, // zone added in 2025b
+		{"America/New_York", -5 * 3600},  // unchanged control
+		{"Europe/London", 0},             // unchanged control
+	}
+	for _, tt := range tests {
+		loc, ok := loadBundled(tt.zone)
+		if !ok {
+			t.Errorf("%s is missing from the bundled archive", tt.zone)
+			continue
+		}
+		if _, off := at.In(loc).Zone(); off != tt.want {
+			t.Errorf("%s offset = %d, want %d", tt.zone, off, tt.want)
+		}
+	}
+	// A zone on permanent time reports no upcoming clock change.
+	van, _ := loadBundled("America/Vancouver")
+	if tr, ok := NextTransition(van, at); ok {
+		t.Errorf("Vancouver should have no upcoming transition, got %v", tr.At)
+	}
+}
+
+func TestSameCountry(t *testing.T) {
+	country, others := SameCountry("Australia/Adelaide")
+	if country != "Australia" {
+		t.Errorf("country = %q, want Australia", country)
+	}
+	var names []string
+	for _, z := range others {
+		if z.Name == "Australia/Adelaide" {
+			t.Error("the zone itself must not be listed")
+		}
+		names = append(names, z.Name)
+	}
+	if !strings.Contains(strings.Join(names, " "), "Australia/Sydney") {
+		t.Errorf("Australia/Sydney missing from %v", names)
+	}
+	if _, others := SameCountry("Asia/Tokyo"); len(others) != 0 {
+		t.Errorf("Japan has one zone, got %v", others)
+	}
+	if c, _ := SameCountry("Etc/GMT+5"); c != "" {
+		t.Errorf("non-canonical zone gave country %q", c)
+	}
+	if got := (Zone{Name: "America/Indiana/Indianapolis"}).Label(); got != "Indiana/Indianapolis" {
+		t.Errorf("Label = %q", got)
+	}
+}

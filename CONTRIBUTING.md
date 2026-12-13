@@ -42,12 +42,15 @@ Then add a line to `TestResolve` in `internal/tz/tz_test.go` and run
 
 ## Regenerating the zone table
 
-`internal/tz/zones_gen.go` is generated from IANA's `zone1970.tab`.
-The complete name/link index in `internal/tz/names_gen.go` comes from the
-Go toolchain's `zoneinfo.zip`. Regenerate with an updated Go toolchain and
-host tzdata after a tzdata release:
+The zone rules the service uses live in `internal/tz/zoneinfo.zip`,
+built by `gen/tzzip` from a compiled IANA zoneinfo directory (one that
+contains `tzdata.zi`, such as `/usr/share/zoneinfo` or the `zoneinfo`
+folder of the `tzdata` package on PyPI). `internal/tz/zones_gen.go` is
+generated from that directory's `zone1970.tab` and `iso3166.tab`, and the
+complete name/link index in `internal/tz/names_gen.go` from the archive.
+After a tz release, point `TZDIR` at the new data and regenerate:
 
 ```sh
-make generate
+make generate TZDIR=/path/to/zoneinfo
 make test
 ```

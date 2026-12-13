@@ -19,9 +19,13 @@ vet:
 fmt:
 	gofmt -l -w .
 
-# Regenerates the zone table; needs a host with tzdata installed.
+# Regenerates the bundled tz archive and the zone tables from a compiled
+# IANA zoneinfo directory (it must contain tzdata.zi and zone1970.tab).
+TZDIR ?= /usr/share/zoneinfo
+
 generate:
-	go run ./gen/zones > internal/tz/zones_gen.go
+	go run ./gen/tzzip -dir $(TZDIR) -out internal/tz/zoneinfo.zip
+	go run ./gen/zones -tab $(TZDIR)/zone1970.tab > internal/tz/zones_gen.go
 	go run ./gen/tznames > internal/tz/names_gen.go
 	gofmt -w internal/tz/zones_gen.go internal/tz/names_gen.go
 

@@ -373,3 +373,29 @@ func TestHTTPSUpgradeForBrowsersOnly(t *testing.T) {
 		t.Errorf("untrusted proxy = %d, want 200 (no redirect)", rec.Code)
 	}
 }
+
+func TestCityHTMLLinks(t *testing.T) {
+	s := testServer(t)
+	_, body := get(t, s, "/australia/adelaide", browserUA, htmlAccept)
+	for _, want := range []string{
+		"<title>Current Time in Adelaide — ",
+		`href="/timezone-converter?from=Australia%2FAdelaide"`,
+		"Other time zones in Australia",
+		`href="/Australia/Sydney"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("html missing %q", want)
+		}
+	}
+	if strings.Contains(body, `href="/Australia/Adelaide"`) {
+		t.Error("page links to itself in the related zones")
+	}
+	// A single-zone country gets no related-zones section.
+	if _, body := get(t, s, "/tokyo", browserUA, htmlAccept); strings.Contains(body, "Other time zones in") {
+		t.Error("Tokyo page should have no related zones")
+	}
+	// The landing page links to city pages.
+	if _, body := get(t, s, "/", browserUA, htmlAccept); !strings.Contains(body, `href="/Asia/Tokyo"`) {
+		t.Error("landing page missing city links")
+	}
+}

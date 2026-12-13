@@ -16,9 +16,15 @@
       {{if .Daylight}}<dt>daylight</dt><dd>{{.Daylight}}</dd>{{end}}
     </dl>
     {{if .Change}}<div class="change">{{.Change}}</div>{{end}}
+    <a class="convert" href="{{.Convert}}">Convert a time from {{.Name}} →</a>
   </div>
 {{end}}
 </div>
-
+{{if .Related}}
+<section>
+  <h3>Other time zones in {{.Country}}</h3>
+  <p class="zone-links">{{range $i, $z := .Related}}{{if $i}} · {{end}}<a href="{{$z.Href}}">{{$z.Label}}</a>{{end}}</p>
+</section>
+{{end}}
 <p class="hint">Same thing in a terminal: <code>curl {{.BaseURL}}{{range .Cities}}/{{.Name | urlquery}}{{end}}</code></p>
 {{template "foot" .}}{{end}}

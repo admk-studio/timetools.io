@@ -209,6 +209,9 @@ func buildIndex() {
 		if p.Display == "" {
 			p.Display = cityOf(a.Zone)
 		}
+		if strings.Contains(p.Display, ",") { // "León, Mexico" is found as "leon"
+			p.Slug = strings.ReplaceAll(key, " ", "_")
+		}
 		if !a.HasCoords {
 			if z, ok := zoneByName(a.Zone); ok {
 				p.Lat, p.Lon, p.HasCoords = z.Lat, z.Lon, true
@@ -244,8 +247,9 @@ func cityOf(zoneName string) string {
 }
 
 // normalize reduces a query to lowercase letters and digits so that
-// "New_York", "new york" and "NewYork" all collide. Common Latin accents
-// fold to ASCII so "São Paulo" and "Zürich" work too.
+// "New_York", "new york" and "NewYork" all collide. Latin accents fold to
+// ASCII so "São Paulo" and "Hà Nội" work too. Letters of other scripts stay:
+// dropping them would turn a name we can't read into a different one.
 func normalize(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -256,26 +260,54 @@ func normalize(s string) string {
 		case r > 127:
 			if folded, ok := accentFold[r]; ok {
 				b.WriteString(folded)
+			} else if unicode.IsNumber(r) || unicode.IsLetter(r) && !unicode.Is(unicode.Lm, r) {
+				b.WriteRune(r)
 			}
 		}
 	}
 	return b.String()
 }
 
-var accentFold = map[rune]string{
-	'à': "a", 'á': "a", 'â': "a", 'ã': "a", 'ä': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a",
-	'ç': "c", 'ć': "c", 'č': "c",
-	'è': "e", 'é': "e", 'ê': "e", 'ë': "e", 'ē': "e", 'ė': "e", 'ę': "e", 'ě': "e",
-	'ì': "i", 'í': "i", 'î': "i", 'ï': "i", 'ī': "i", 'ı': "i",
-	'ñ': "n", 'ń': "n", 'ň': "n",
-	'ò': "o", 'ó': "o", 'ô': "o", 'õ': "o", 'ö': "o", 'ø': "o", 'ō': "o",
-	'ù': "u", 'ú': "u", 'û': "u", 'ü': "u", 'ū': "u", 'ů': "u",
-	'ý': "y", 'ÿ': "y",
-	'ś': "s", 'š': "s", 'ş': "s", 'ș': "s",
-	'ź': "z", 'ż': "z", 'ž': "z",
-	'ğ': "g", 'ł': "l", 'đ': "d", 'ț': "t",
-	'ß': "ss", 'æ': "ae", 'œ': "oe",
-}
+// accentFold spells Latin letters without their accents.
+var accentFold = func() map[rune]string {
+	fold := map[rune]string{}
+	for plain, letters := range map[string]string{
+		"a":  "əàáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ",
+		"ae": "æǣǽ",
+		"b":  "ḃḅḇ",
+		"c":  "çćĉċčḉ",
+		"d":  "ðďđḋḍḏḑḓ",
+		"e":  "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ",
+		"f":  "ḟ",
+		"g":  "ĝğġģǧǵḡ",
+		"h":  "ĥħȟḣḥḧḩḫẖ",
+		"i":  "ìíîïĩīĭįıǐȉȋḭḯỉị",
+		"j":  "ĵǰ",
+		"k":  "ķǩḱḳḵ",
+		"l":  "ĺļľłḷḹḻḽ",
+		"m":  "ḿṁṃ",
+		"n":  "ñńņňŋǹṅṇṉṋ",
+		"o":  "òóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ",
+		"oe": "œ",
+		"p":  "ṕṗ",
+		"r":  "ŕŗřȑȓṙṛṝṟ",
+		"s":  "śŝşšșṡṣṥṧṩ",
+		"ss": "ß",
+		"t":  "ţťŧțṫṭṯṱẗ",
+		"th": "þ",
+		"u":  "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự",
+		"v":  "ṽṿ",
+		"w":  "ŵẁẃẅẇẉẘ",
+		"x":  "ẋẍ",
+		"y":  "ýÿŷȳẏẙỳỵỷỹ",
+		"z":  "źżžẑẓẕ",
+	} {
+		for _, r := range letters {
+			fold[r] = plain
+		}
+	}
+	return fold
+}()
 
 // ASCII spells a name without accents: "São Paulo" → "Sao Paulo". Letters
 // it has no spelling for become "?".
@@ -284,6 +316,17 @@ func ASCII(s string) string {
 	for _, r := range s {
 		if r < 128 {
 			b.WriteRune(r)
+			continue
+		}
+		switch r {
+		case '‘', '’', 'ʻ', 'ʼ':
+			b.WriteByte('\'')
+			continue
+		case '–', '—':
+			b.WriteByte('-')
+			continue
+		}
+		if unicode.Is(unicode.Mn, r) { // an accent written on its own
 			continue
 		}
 		lower := unicode.ToLower(r)
@@ -406,7 +449,8 @@ func suggest(norm string) []string {
 // suggestionToken renders a place as something the user can put straight
 // back into a URL path.
 func suggestionToken(p Place) string {
-	return strings.ToLower(strings.ReplaceAll(p.Display, " ", "_"))
+	name, _, _ := strings.Cut(p.Display, " (") // "Bali (Denpasar)"
+	return strings.ToLower(strings.ReplaceAll(name, " ", "_"))
 }
 
 func levenshtein(a, b string) int {

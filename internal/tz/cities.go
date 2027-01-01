@@ -62,8 +62,19 @@ var countryAliases = map[string]string{
 	"swaziland": "SZ", "macedonia": "MK", "east timor": "TL", "bosnia": "BA",
 	"bosnia and herzegovina": "BA", "trinidad": "TT", "trinidad and tobago": "TT",
 	"antigua": "AG", "cabo verde": "CV", "turkiye": "TR", "vatican": "VA",
-	"samoa": "WS", "falklands": "FK", "viet nam": "VN",
+	"samoa": "WS", "falklands": "FK", "viet nam": "VN", "korea": "KR",
+	"kosovo": "XK",
 }
+
+// provinceCodes are the postal codes of Canadian provinces. GeoNames
+// numbers them instead.
+var provinceCodes = map[string]string{
+	"ab": "01", "bc": "02", "mb": "03", "nb": "04", "nl": "05", "ns": "07",
+	"on": "08", "pe": "09", "qc": "10", "sk": "11", "yt": "12", "nt": "13", "nu": "14",
+}
+
+// notCities are names of towns that nobody means by them.
+var notCities = map[string]bool{"asia": true, "time": true, "date": true}
 
 // preferred settles names where the most populous entry is not the place
 // people mean.
@@ -167,7 +178,8 @@ var commonNames = map[string]string{
 	"KN": "Saint Kitts and Nevis", "PM": "Saint Pierre and Miquelon",
 	"VC": "Saint Vincent and the Grenadines", "CC": "Cocos Islands",
 	"GS": "South Georgia", "WF": "Wallis and Futuna", "HM": "Heard Island",
-	"SJ": "Svalbard and Jan Mayen",
+	"SJ": "Svalbard and Jan Mayen", "CF": "Central African Republic",
+	"TF": "French Southern Territories", "XK": "Kosovo",
 }
 
 func countryName(code string) string {
@@ -199,13 +211,24 @@ func (c City) fullSlug() string {
 	return s + "," + strings.ToLower(c.Country)
 }
 
+// shortName is the length up to which a name alone does not lead to a city.
+// Two letters are far more often a state or country ("wa", "pa") than a town
+// in Ghana or Burkina Faso.
+const shortName = 2
+
+// wellKnown is the population from which a city's name stands on its own.
+// Smaller ones are always shown with their state or country, so that
+// "Goa, Philippines" can't be mistaken for the Goa in India.
+const wellKnown = 500000
+
 // shared reports whether a name means anything besides one listed city:
 // another city, a country, a state or a zone.
 func shared(norm string) bool {
 	_, curated := index[norm]
 	_, country := countries[norm]
 	_, zone := ianaIndex[norm]
-	return curated || country || zone || len(regions[norm]) > 0 || len(cityIndex[norm]) > 1
+	return curated || country || zone || len(regions[norm]) > 0 || len(cityIndex[norm]) > 1 ||
+		len(norm) <= shortName || notCities[norm]
 }
 
 func (c City) slug() string {
@@ -225,10 +248,10 @@ func (p Place) at(c City) bool {
 }
 
 // place turns a city into an answer. Its name carries the state or country
-// when several cities share it.
+// when several cities share it or few people know it.
 func (c City) place() Place {
 	name := c.Name
-	if shared(normalize(name)) {
+	if shared(normalize(name)) || c.Population < wellKnown && !c.Capital {
 		name = c.LongName()
 	}
 	return Place{Display: name, Zone: c.Zone, Lat: c.Lat, Lon: c.Lon, HasCoords: true, Slug: c.fullSlug()}
@@ -238,6 +261,9 @@ func (c City) place() Place {
 func (c City) LongName() string {
 	if slices.Contains(regionCountries, c.Country) && c.Region != "" {
 		return c.Name + ", " + c.Region
+	}
+	if c.Name == c.CountryName() {
+		return c.Name
 	}
 	return c.Name + ", " + c.CountryName()
 }
@@ -263,7 +289,7 @@ func resolveCity(q string) (Place, error, bool) {
 			}}
 			return Place{}, err, true
 		}
-		return area(q, name, byCountry[code])
+		return area(q, name, ownZones(code))
 	}
 	if in := regions[norm]; len(in) > 0 {
 		return area(q, cities[in[0]].Region, in)
@@ -272,12 +298,20 @@ func resolveCity(q string) (Place, error, bool) {
 		q = full
 	}
 	if found := cityIndex[norm]; len(found) > 0 && q != preferred[norm] {
-		return cities[found[0]].place(), nil, true
+		if len(norm) > shortName && !notCities[norm] {
+			return cities[found[0]].place(), nil, true
+		}
+		err := &NotFoundError{Query: q}
+		for _, i := range found[:min(len(found), 3)] {
+			err.Suggestions = append(err.Suggestions, cities[i].fullSlug())
+		}
+		return Place{}, err, true
 	}
 
-	// "cebu" for Cebu City.
-	if found := cityIndex[norm+"city"]; len(found) > 0 {
-		return cities[found[0]].place(), nil, true
+	// "cebu" for Cebu City. Nobody means Sun City by "sun".
+	longer := cityIndex[norm+"city"]
+	if len(longer) > 0 && cities[longer[0]].Population >= 200000 {
+		return cities[longer[0]].place(), nil, true
 	}
 
 	// "paris_texas": the last words may be the state or country.
@@ -300,7 +334,26 @@ func resolveCity(q string) (Place, error, bool) {
 			}
 		}
 	}
+	if len(longer) > 0 {
+		return Place{}, &NotFoundError{Query: q, Suggestions: []string{cities[longer[0]].Path()[1:]}}, true
+	}
 	return Place{}, nil, false
+}
+
+// ownZones are the cities of a country that keep one of its own zones.
+// GeoNames lists Israeli settlements under Palestine, for example.
+func ownZones(code string) []int {
+	var own []int
+	for _, i := range byCountry[code] {
+		z, ok := zoneByName(cities[i].Zone)
+		if !ok || slices.Contains(strings.Split(z.Countries, ","), code) {
+			own = append(own, i)
+		}
+	}
+	if len(own) == 0 { // Kosovo, which the tz database has no code for
+		return byCountry[code]
+	}
+	return own
 }
 
 // qualified finds the largest city with this name that lies in every one
@@ -323,6 +376,7 @@ func (c City) within(in []string) bool {
 			return false
 		case key == strings.ToLower(c.Country), countries[key] == c.Country:
 		case key == normalize(c.Region), letters && key == strings.ToLower(c.RegionCode):
+		case c.Country == "CA" && c.RegionCode == provinceCodes[key]:
 		default:
 			return false
 		}
@@ -355,8 +409,9 @@ func area(q, name string, in []int) (Place, error, bool) {
 	}
 	p := cities[main].place()
 	p.Slug = slug(name)
+	p.Display = name
 	if normalize(cities[main].Name) != normalize(name) {
-		p.Display = name + " (" + cities[main].Name + ")"
+		p.Display += " (" + cities[main].Name + ")"
 	}
 	return p, nil, true
 }

@@ -113,3 +113,74 @@ func TestSearch(t *testing.T) {
 		t.Errorf("empty name found %v", found)
 	}
 }
+
+func TestUnclearNames(t *testing.T) {
+	for query, want := range map[string]struct{ display, zone string }{
+		// Small places say where they are.
+		"leiden":     {"Leiden, Netherlands", "Europe/Amsterdam"},
+		"goa":        {"Goa (Panaji)", "Asia/Kolkata"},
+		"odessa":     {"Odesa", "Europe/Kyiv"},
+		"hanover":    {"Hanover, Germany", "Europe/Berlin"},
+		"atlantic":   {"Halifax", "America/Halifax"},
+		"cat":        {"Maputo", "Africa/Maputo"},
+		"london,on":  {"London, Ontario", "America/Toronto"},
+		"wa,ghana":   {"Wa, Ghana", "Africa/Accra"},
+		"salt lake":  {"Salt Lake City, Utah", "America/Denver"},
+		"Hà Nội":     {"Hanoi", "Asia/Ho_Chi_Minh"},
+		"München":    {"Munich", "Europe/Berlin"},
+		"Huế":        {"Huế", "Asia/Bangkok"},
+		"korea":      {"South Korea (Seoul)", "Asia/Seoul"},
+		"kosovo":     {"Kosovo (Pristina)", "Europe/Belgrade"},
+		"palestine":  {"Palestine (Gaza)", "Asia/Gaza"},
+		"san marino": {"San Marino", "Europe/San_Marino"},
+	} {
+		p, err := Resolve(query)
+		if err != nil || p.Display != want.display || p.Zone != want.zone {
+			t.Errorf("%s = %q %s, %v; want %q %s", query, p.Display, p.Zone, err, want.display, want.zone)
+		}
+	}
+	for query, suggestion := range map[string]string{
+		"wa": "wa,upper_west,gh", "sun": "sun_city", "asia": "", "hu": "",
+		"東京": "", "Paris東京": "", "Москва": "", "cnth": "",
+	} {
+		p, err := Resolve(query)
+		var nf *NotFoundError
+		if !errors.As(err, &nf) {
+			t.Errorf("%s resolved to %q", query, p.Display)
+			continue
+		}
+		if suggestion != "" && !slices.ContainsFunc(nf.Suggestions, func(s string) bool { return len(s) >= len(suggestion) && s[:len(suggestion)] == suggestion }) {
+			t.Errorf("%s: suggestions %v lack %s", query, nf.Suggestions, suggestion)
+		}
+		for _, s := range nf.Suggestions {
+			if _, err := Resolve(s); err != nil {
+				t.Errorf("%s suggests %s: %v", query, s, err)
+			}
+		}
+	}
+}
+
+// The tz database and national law disagree with GeoNames about these.
+func TestCorrectedZones(t *testing.T) {
+	for query, zone := range map[string]string{
+		"ciudad rio bravo": "America/Matamoros", "nava,mexico": "America/Matamoros",
+		"vincennes,indiana": "America/Indiana/Vincennes", "uliastay": "Asia/Ulaanbaatar",
+		"san jose del valle": "America/Bahia_Banderas", "nhamunda": "America/Manaus",
+	} {
+		if p, err := Resolve(query); err != nil || p.Zone != zone {
+			t.Errorf("%s: %s, %v; want %s", query, p.Zone, err, zone)
+		}
+	}
+}
+
+func TestPlainNames(t *testing.T) {
+	Warm()
+	for _, c := range cities {
+		for _, r := range ASCII(c.LongName()) {
+			if r == '?' || r > 126 {
+				t.Errorf("%s: %s", c.LongName(), ASCII(c.LongName()))
+				break
+			}
+		}
+	}
+}

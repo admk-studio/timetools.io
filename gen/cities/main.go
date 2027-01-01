@@ -33,6 +33,24 @@ type row struct {
 	part bool
 }
 
+// zoneFixes corrects zones that contradict the tz database or the law, by
+// GeoNames identifier.
+var zoneFixes = map[string]string{
+	// Mexican border towns whose clocks change with the United States
+	// (time zone law of 28 October 2022, article 5).
+	"3520271": "America/Matamoros", // Ciudad Río Bravo
+	"3514868": "America/Matamoros", // Valle Hermoso
+	"3530590": "America/Matamoros", // Ciudad Miguel Alemán
+	"3995050": "America/Matamoros", // Nava
+	"4018761": "America/Matamoros", // Allende, Coahuila
+
+	"4029308": "America/Bahia_Banderas",    // San José del Valle, in that municipality
+	"4266307": "America/Indiana/Vincennes", // Vincennes, Indiana
+	"1516393": "Asia/Ulaanbaatar",          // Altai
+	"1515007": "Asia/Ulaanbaatar",          // Uliastay
+	"3393929": "America/Manaus",            // Nhamundá, in Amazonas
+}
+
 func main() {
 	dir := flag.String("dir", ".", "directory with cities15000.txt and admin1CodesASCII.txt")
 	out := flag.String("out", "internal/tz/cities.tsv.gz", "archive to write")
@@ -75,6 +93,13 @@ func main() {
 		lon, err := strconv.ParseFloat(f[5], 64)
 		if err != nil {
 			return err
+		}
+		// A house or a claim to statehood entered as a seat of government.
+		if f[7] == "PPLG" && pop < 1000 {
+			return nil
+		}
+		if zone, ok := zoneFixes[f[0]]; ok {
+			f[17] = zone
 		}
 		if f[17] == "" {
 			return fmt.Errorf("no zone for %s", f[1])

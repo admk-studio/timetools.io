@@ -241,6 +241,13 @@ var aliases = map[string]alias{
 	"yaounde":             city("Africa/Douala", "Yaoundé", 3.87, 11.52),
 	"yaren":               city("Pacific/Nauru", "Yaren", -0.55, 166.93),
 
+	// Places that are not a city or a country of their own.
+	"bali":             city("Asia/Makassar", "Bali (Denpasar)", -8.65, 115.22),
+	"england":          city("Europe/London", "England (London)", 51.51, -0.13),
+	"scotland":         city("Europe/London", "Scotland (Edinburgh)", 55.95, -3.19),
+	"wales":            city("Europe/London", "Wales (Cardiff)", 51.48, -3.18),
+	"northern ireland": city("Europe/London", "Northern Ireland (Belfast)", 54.60, -5.93),
+
 	// Other names for cities above.
 	"calcutta":         city("Asia/Kolkata", "Kolkata", 22.56, 88.36),
 	"ho chi minh city": city("Asia/Ho_Chi_Minh", "Ho Chi Minh City", 10.82, 106.63),

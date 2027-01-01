@@ -38,6 +38,9 @@ type Place struct {
 	Zone      string
 	Lat, Lon  float64
 	HasCoords bool
+	// Slug is the address of a place from the city list, without the
+	// slash. It is empty where the display name already works as one.
+	Slug string
 
 	fixed *time.Location // set for UTC±HH:MM queries only
 }
@@ -73,13 +76,18 @@ func loadLocation(name string) (*time.Location, error) {
 }
 
 // NotFoundError is returned by Resolve for unknown places. Suggestions
-// holds up to three query strings the caller can offer as corrections.
+// holds query strings the caller can offer: up to three corrections, or one
+// city for each time when the query is an area with several.
 type NotFoundError struct {
 	Query       string
+	Several     string // name of a country or state with more than one time
 	Suggestions []string
 }
 
 func (e *NotFoundError) Error() string {
+	if e.Several != "" {
+		return fmt.Sprintf("%s has more than one time", e.Several)
+	}
 	return fmt.Sprintf("unknown place %q", e.Query)
 }
 
@@ -125,7 +133,10 @@ func Resolve(query string) (Place, error) {
 	if name, ok := ianaIndex[strings.ToLower(q)]; ok {
 		return linkPlace(name), nil
 	}
-	return Place{}, &NotFoundError{Query: query, Suggestions: suggest(norm)}
+	if p, err, ok := resolveCity(q); ok {
+		return p, err
+	}
+	return Place{}, &NotFoundError{Query: query, Suggestions: suggestCities(norm, suggest(norm), 3)}
 }
 
 // linkPlace is a name that is not in zone1970.tab. National names such as
@@ -259,7 +270,11 @@ func ASCII(s string) string {
 			b.WriteRune(r)
 			continue
 		}
-		folded, ok := accentFold[unicode.ToLower(r)]
+		lower := unicode.ToLower(r)
+		folded, ok := accentFold[lower]
+		if lower < 128 { // İ
+			folded, ok = string(lower), true
+		}
 		switch {
 		case !ok:
 			folded = "?"
@@ -438,7 +453,7 @@ func SameCountry(zoneName string) (country string, others []Zone) {
 			others = append(others, o)
 		}
 	}
-	return countryNames[code], others
+	return countryName(code), others
 }
 
 // Label is the zone name without its continent, for link text:

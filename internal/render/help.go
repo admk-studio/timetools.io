@@ -38,7 +38,7 @@ func Help(now time.Time, o Options) string {
 		{"curl -L " + host + "/unix", "epoch seconds, nothing else"},
 		{"curl -L " + host + "/utc", "UTC in RFC 3339, nothing else"},
 		{"curl -L " + host + "/week", "ISO week number"},
-		{"curl -L " + host + "/until/2027-12-25", "days to a date"},
+		{"curl -L " + host + "/until/" + NextChristmas(now), "days to a date"},
 		{"curl -L '" + host + "/places?q=san+jose'", "find a city"},
 		{"curl -L '" + host + "/zones?q=india'", "search the zone list"},
 		{"curl -L " + host + "/examples", "tmux, cron, status bars, PowerShell"},
@@ -75,7 +75,7 @@ func ErrorText(query string, suggestions []string, o Options) string {
 		}
 	}
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "  %s\n", st.dim("curl -L "+o.BaseURL+"/zones lists everything I know"))
+	fmt.Fprintf(&b, "  %s\n", st.dim("curl -L "+o.BaseURL+"/zones lists all time zones"))
 	b.WriteString("\n")
 	return b.String()
 }
@@ -83,4 +83,13 @@ func ErrorText(query string, suggestions []string, o Options) string {
 // TooManyText explains the limit on places in one comparison.
 func TooManyText(asked, limit int, o Options) string {
 	return fmt.Sprintf("\n  That is %d places. One comparison takes up to %d.\n\n", asked, limit)
+}
+
+// NextChristmas is the date in the countdown example, never a past one.
+func NextChristmas(now time.Time) string {
+	year, month, day := now.UTC().Date()
+	if month == time.December && day >= 25 {
+		year++
+	}
+	return fmt.Sprintf("%04d-12-25", year)
 }

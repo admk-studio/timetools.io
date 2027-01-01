@@ -143,6 +143,9 @@ func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
 	}
 	d := s.citiesData(cities)
 	d.Fixed = given
+	if given {
+		d.Title = strings.Replace(d.Title, "Current Time", "Time", 1)
+	}
 	if len(cities) == 1 {
 		d.addContext(rawPath(r), places[0], cities[0])
 	} else if given {

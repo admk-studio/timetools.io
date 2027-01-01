@@ -104,13 +104,16 @@ func Line(c City, layout string, o Options) string {
 
 // Conversion renders one moment in several places, the first being the one
 // the time was given in.
-func Conversion(cities []City, note string, o Options) string {
+func Conversion(cities []City, notes []string, o Options) string {
 	st := styler{on: !o.Plain}
 	var b strings.Builder
 	b.WriteString("\n")
 	writeRows(&b, cities, o, st)
-	if note != "" {
-		b.WriteString("\n  " + st.yellow(o.name(note)) + "\n")
+	if len(notes) > 0 {
+		b.WriteString("\n")
+	}
+	for _, note := range notes {
+		b.WriteString("  " + st.yellow(o.name(note)) + "\n")
 	}
 	b.WriteString("\n")
 	return b.String()

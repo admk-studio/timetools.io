@@ -54,6 +54,7 @@ type pageData struct {
 	Namesakes   []zoneLink    // single-city pages: other cities of that name
 	Canonical   string        // address search engines should keep for this page
 	Converter   *converterData
+	Countdown   string     // home page: the date in the countdown example
 	Country     string     // single-city pages: the zone's country
 	Related     []zoneLink // single-city pages: other zones in that country
 }
@@ -141,6 +142,7 @@ func (s *Server) landingData() pageData {
 	d := s.pageBase(s.cfg.BaseURL+" — time from your terminal",
 		"A curl-able world clock: current time, time zones, DST changes and sunrise for cities and time zones worldwide.")
 	d.Canonical = s.pageURL("/")
+	d.Countdown = render.NextChristmas(s.now())
 	opts := render.Options{BaseURL: s.cfg.BaseURL}
 	if tokyo, err := tz.Resolve("tokyo"); err == nil {
 		d.Terminal = terminalHTML(strings.Trim(render.Card(s.buildCity(tokyo), opts), "\n"))
@@ -187,7 +189,7 @@ func (s *Server) citiesData(cities []render.City) pageData {
 
 func (s *Server) errorData(query string, suggestions []string) pageData {
 	d := s.pageBase("not found — "+s.cfg.BaseURL, "")
-	d.Query = query
+	d.Query = render.Echo(query)
 	d.Suggestions = suggestions
 	return d
 }

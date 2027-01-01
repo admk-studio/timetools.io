@@ -17,7 +17,7 @@
 curl -L {{.BaseURL}}/5pm_nyc_in_tokyo     <span class="c"># convert a time</span>
 curl -L {{.BaseURL}}/paris,texas          <span class="c"># the other Paris</span>
 curl -L {{.BaseURL}}/week                 <span class="c"># ISO week number</span>
-curl -L {{.BaseURL}}/until/2027-12-25     <span class="c"># days to a date</span>
+curl -L {{.BaseURL}}/until/{{.Countdown}}     <span class="c"># days to a date</span>
 curl -L {{.BaseURL}}/unix                 <span class="c"># epoch seconds</span>
 curl -L '{{.BaseURL}}/tokyo?line'         <span class="c"># one line, for a status bar</span>
 curl -L '{{.BaseURL}}/berlin?format=json' <span class="c"># for scripts</span></pre>

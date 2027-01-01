@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,7 +137,7 @@ func (s *Server) handleUntil(w http.ResponseWriter, r *http.Request, rest string
 	date, where, _ := strings.Cut(rest, "/")
 	target, err := time.Parse(time.DateOnly, date)
 	if err != nil || target.Year() < 1 {
-		s.badRequest(w, r, "write the date as year-month-day, for example /until/2027-12-25")
+		s.badRequest(w, r, "that is not a date; write year-month-day, for example /until/2027-12-25")
 		return
 	}
 	local, ok := s.localMoment(w, r, where)
@@ -207,6 +208,7 @@ type conversion struct {
 	now         bool
 	from        tz.Place
 	to          []tz.Place
+	names       []string // the places as typed, from first
 }
 
 var (
@@ -246,6 +248,7 @@ func parseConversion(path string) (c conversion, ok bool, err error) {
 			continue
 		}
 		c.from, c.to, err = from, []tz.Place{to}, nil
+		c.names = []string{m[3][:j[0]], m[3][j[1]:]}
 		break
 	}
 	if err != nil {
@@ -261,7 +264,7 @@ func parseConversion(path string) (c conversion, ok bool, err error) {
 			if e != nil {
 				return c, true, e
 			}
-			c.to = append(c.to, p)
+			c.to, c.names = append(c.to, p), append(c.names, name)
 		}
 	}
 	return c, true, nil
@@ -316,7 +319,7 @@ func (s *Server) handleConversion(w http.ResponseWriter, r *http.Request, c conv
 	if date == "" {
 		date = at.In(loc).Format(time.DateOnly)
 	}
-	note := ""
+	var notes []string
 	if c.now && c.date != "" {
 		s.badRequest(w, r, "\"now\" goes without a date")
 		return
@@ -333,10 +336,10 @@ func (s *Server) handleConversion(w http.ResponseWriter, r *http.Request, c conv
 			s.badRequest(w, r, fmt.Sprintf("%s does not exist in %s on %s: the clocks go forward over it", c.clock, c.from.Display, date))
 			return
 		case len(matches) > 1 && r.URL.Query().Get("occurrence") == "later":
-			note = fmt.Sprintf("%s comes twice in %s on %s. This is the second.", c.clock, c.from.Display, date)
+			notes = append(notes, fmt.Sprintf("%s comes twice in %s on %s. This is the second.", c.clock, c.from.Display, date))
 			at = matches[len(matches)-1]
 		case len(matches) > 1:
-			note = fmt.Sprintf("%s comes twice in %s on %s. This is the first; add ?occurrence=later for the second.", c.clock, c.from.Display, date)
+			notes = append(notes, fmt.Sprintf("%s comes twice in %s on %s. This is the first; add ?occurrence=later for the second.", c.clock, c.from.Display, date))
 			at = matches[0]
 		default:
 			at = matches[0]
@@ -371,8 +374,13 @@ func (s *Server) handleConversion(w http.ResponseWriter, r *http.Request, c conv
 		s.respondLine(w, r, cities, layout)
 		return
 	}
+	for i, name := range c.names {
+		if note := abbreviationNote(name, cities[i]); note != "" && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+	}
 	if negotiate(r) == formatJSON {
-		body, err := render.JSON(cities, s.now())
+		body, err := render.JSONWithNotes(cities, s.now(), notes)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
@@ -380,7 +388,41 @@ func (s *Server) handleConversion(w http.ResponseWriter, r *http.Request, c conv
 		s.writeJSON(w, http.StatusOK, body)
 		return
 	}
-	s.writeText(w, http.StatusOK, render.Conversion(cities, note, s.options(r)))
+	s.writeText(w, http.StatusOK, render.Conversion(cities, notes, s.options(r)))
+}
+
+// otherMeanings says who else uses an abbreviation.
+var otherMeanings = map[string]string{
+	"AST": "Arabia uses", "BST": "Bangladesh uses", "CDT": "Cuba uses",
+	"CST": "China and Cuba use", "GST": "South Georgia uses",
+	"IST": "Ireland and Israel use", "PST": "The Philippines use",
+}
+
+// abbreviationNote says how a time zone abbreviation was read, when it has
+// several meanings or when that place is on other time at that moment
+// ("noon est" in July).
+func abbreviationNote(typed string, c render.City) string {
+	abbrev := strings.ToUpper(strings.TrimSpace(typed))
+	offset, known := 0, false
+	for month := range 12 {
+		name, off := c.Now.AddDate(0, month, 0).Zone()
+		if name == abbrev {
+			offset, known = off, true
+			break
+		}
+	}
+	note := ""
+	if other := otherMeanings[abbrev]; other != "" {
+		note = fmt.Sprintf("%s was read as the time in %s. %s the same letters.", abbrev, c.Name, other)
+	}
+	if name, now := c.Now.Zone(); known && name != abbrev && c.Zone != "UTC" {
+		if note == "" {
+			note = fmt.Sprintf("%s was read as the time in %s.", abbrev, c.Name)
+		}
+		note += fmt.Sprintf(" On that date it is %s (%s) there. For %s all year write %s.",
+			name, converterOffset(now), abbrev, strings.ToLower(converterOffset(offset)))
+	}
+	return note
 }
 
 // converterName is a place as the converter form takes it.

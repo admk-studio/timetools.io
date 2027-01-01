@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/admk-studio/timetools.io/internal/tz"
 )
@@ -43,7 +44,7 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 		"time": &c.Time, "occurrence": &c.Occurrence,
 	} {
 		if q.Has(key) {
-			*field = strings.TrimSpace(q.Get(key))
+			*field = strings.TrimSpace(printable(q.Get(key)))
 		}
 	}
 	d := s.pageBase("Time Zone Converter — "+s.cfg.BaseURL,
@@ -160,6 +161,16 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 		ShareURL: "/timezone-converter?" + share.Encode(),
 	}
 	s.renderPage(w, "converter", d)
+}
+
+// printable drops what the page could not show when it repeats an input.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
 }
 
 func converterPlaceError(err error, unknown string) string {

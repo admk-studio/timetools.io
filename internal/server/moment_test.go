@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func serverAt(t *testing.T, when string) *Server {
@@ -184,4 +186,51 @@ func mustRead(t *testing.T, name string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestConversionNotes(t *testing.T) {
+	s := serverAt(t, "2027-01-01T12:00:00Z")
+	for path, want := range map[string][]string{
+		"/2026-07-01_noon_cst_in_ist":  {"CST was read as the time in Chicago", "CDT (UTC-05:00)", "utc-06:00", "IST was read as the time in India"},
+		"/2026-07-01_noon_est_in_utc":  {"EST was read as the time in New York", "utc-05:00"},
+		"/2027-11-07_1:30_nyc_in_utc":  {"comes twice"},
+		"/2026-01-15_noon_est_in_utc":  nil,
+		"/2026-07-01_noon_nyc_in_rome": nil,
+	} {
+		for _, format := range []string{"?plain", "?format=json"} {
+			_, body := get(t, s, path+format, "curl/8", "*/*")
+			for _, w := range want {
+				if !strings.Contains(body, w) {
+					t.Errorf("%s%s lacks %q:\n%s", path, format, w, body)
+				}
+			}
+			if want == nil && (strings.Contains(body, "notes") || strings.Contains(body, "was read")) {
+				t.Errorf("%s%s has a note:\n%s", path, format, body)
+			}
+		}
+	}
+}
+
+// Nothing that drives or confuses a terminal comes back, in any format.
+func TestHostileInput(t *testing.T) {
+	s := serverAt(t, "2027-01-01T12:00:00Z")
+	for _, path := range []string{"/%1b[31mx", "/%C2%9B31mx", "/%9b31mx", "/x%E2%80%AEy", "/x%7F%08",
+		"/timezone-converter?to=x&from=%1b]0;x%07%C2%9B", "/places?q=%C2%9B%1b"} {
+		for _, format := range []string{"text", "json", "html"} {
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&"
+			}
+			_, body := get(t, s, path+sep+"plain&format="+format, "curl/8", "*/*")
+			if !utf8.ValidString(body) {
+				t.Errorf("%s as %s: not UTF-8", path, format)
+			}
+			for _, r := range body {
+				if r != '\n' && !unicode.IsPrint(r) {
+					t.Errorf("%s as %s: %U in the answer", path, format, r)
+					break
+				}
+			}
+		}
+	}
 }

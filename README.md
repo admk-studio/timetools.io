@@ -3,24 +3,27 @@
 **The time service you can curl.**
 
 ```
-$ curl timetools.io/tokyo
+$ curl -L timetools.io/tokyo
 
   Tokyo — Asia/Tokyo
 
   18:52:04  Tuesday, 14 July 2026
   UTC+09:00 · JST · no seasonal clock changes
 
-  sunrise 04:35 · sunset 18:57 · daylight 14h22m
+  sunrise 04:36 · sunset 18:58 · daylight 14h22m
 
   UTC 09:52 · unix 1784022724
 ```
 
 No signup, no API key, no JavaScript required. One URL gives you the
 current time, UTC offset, DST status, the next clock change, and sunrise
-and sunset — for any city, in your terminal, as JSON, or in a browser.
+and sunset — for national capitals, other large cities and every IANA time
+zone, in your terminal, as JSON, or in a browser.
 
-[![CI](https://github.com/admk-studio/timetools.io/actions/workflows/ci.yml/badge.svg)](https://github.com/admk-studio/timetools.io/actions/workflows/ci.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/admk-studio/timetools.io)](https://goreportcard.com/report/github.com/admk-studio/timetools.io)
+`-L` makes curl follow the redirect to HTTPS. In scripts, write
+`https://timetools.io/…` and leave it out. Put quotes around an address
+with a `?` in it: zsh, the macOS default, refuses it otherwise.
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Zero dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)
 
@@ -31,7 +34,7 @@ working-hours chart — the fastest way to find a meeting slot across
 time zones:
 
 ```
-$ curl timetools.io/nyc/london/tokyo
+$ curl -L timetools.io/nyc/london/tokyo
 
   New York   05:53     Tue, Jul 14     UTC-04:00
   London     10:53     Tue, Jul 14     UTC+01:00   +5h
@@ -59,7 +62,7 @@ exact minute boundaries. Drop Tokyo and it tells you `everyone is at work
 | `/tokyo`, `/new_york`, `/são_paulo` | city names, spacing and accents forgiven |
 | `/nyc`, `/sf`, `/kl` | common abbreviations |
 | `/america/new_york` | any IANA zone name, any capitalization |
-| `/pst`, `/ist`, `/cet` | time zone abbreviations (mapped to their most common meaning) |
+| `/pst`, `/ist`, `/cet` | time zone abbreviations, as the place that uses them most: `/est` is New York, in summer too. For a fixed offset ask for `/utc-5` |
 | `/utc+5:30`, `/gmt-3` | fixed UTC offsets |
 | `/miami`, `/geneva`, `/osaka` | cities that share a zone but not a sunrise — coordinates are per-city |
 | `/unix` | `1784022724` — epoch seconds, nothing else |
@@ -87,7 +90,7 @@ The converter is an HTML endpoint; the city endpoints below provide JSON.
 Append `?format=json` or send `Accept: application/json`:
 
 ```
-$ curl -s timetools.io/berlin?format=json
+$ curl -s 'https://timetools.io/berlin?format=json'
 {
   "generated": "2026-07-14T09:52:20Z",
   "locations": [
@@ -100,9 +103,9 @@ $ curl -s timetools.io/berlin?format=json
       "abbreviation": "CEST",
       "dst": true,
       "sun": {
-        "sunrise": "2026-07-14T05:00:11+02:00",
-        "sunset": "2026-07-14T21:24:07+02:00",
-        "daylight_minutes": 983
+        "sunrise": "2026-07-14T05:00:36+02:00",
+        "sunset": "2026-07-14T21:23:32+02:00",
+        "daylight_minutes": 982
       },
       "next_change": {
         "at": "2026-10-25T02:00:00+01:00",
@@ -115,7 +118,12 @@ $ curl -s timetools.io/berlin?format=json
 ```
 
 The JSON shape is a stable contract: fields get added, never renamed or
-removed. CORS is open, so you can fetch it straight from a web page.
+removed. It covers places, zones and comparisons; `/unix`, `/utc` and
+`/zones` stay plain text. CORS is open, so you can fetch any of them
+straight from a web page. Answers carry `Cache-Control: no-store`.
+
+An unknown place answers 404, with suggestions when a name is close. More
+than 120 requests a minute from one address answer 429 with `Retry-After`.
 
 ### Options
 
@@ -128,8 +136,8 @@ removed. CORS is open, so you can fetch it straight from a web page.
 ### Handy aliases
 
 ```sh
-alias now='curl -s timetools.io'
-alias when='curl -s timetools.io/nyc/london/tokyo'
+alias now='curl -s https://timetools.io'
+alias when='curl -s https://timetools.io/nyc/london/tokyo'
 ```
 
 ## Self-hosting
@@ -197,11 +205,12 @@ Everything is optional; defaults give a working server.
   so the server probes forward and binary-searches the exact second the
   offset changes. That's how it can say *clocks go back 1h on Sun,
   Oct 25 at 03:00*.
-- **Sunrise/sunset** — the NOAA sunrise equation, implemented in ~80
-  lines. Aliased cities carry their own coordinates: Miami and New York
+- **Sunrise/sunset** — the formulas of NOAA's solar calculator, within
+  about a minute of the US Naval Observatory's tables. Aliased cities carry their own coordinates: Miami and New York
   share a zone, but not a sunrise.
 - **Terminal vs browser** — content negotiation looks at `?format=`,
-  then `Accept`, then the user agent. Unknown clients get text, because
+  then `Accept`, then the user agent. Search engines and link previews get
+  the page. Unknown clients get text, because
   mangled text in a browser beats HTML soup in a terminal.
 
 Standard library only. No frameworks, no third-party packages, no
@@ -224,6 +233,7 @@ three-line pull request.
 
 ---
 
-The public instance runs at **[timetools.io](https://timetools.io)**,
-built and hosted by the team behind
-[todaydateandtime.com](https://todaydateandtime.com).
+The public instance runs at **[timetools.io](https://timetools.io)**.
+Time zone rules come from the public-domain
+[IANA tz database](https://www.iana.org/time-zones); the positions of some
+capitals come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).

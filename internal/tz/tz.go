@@ -5,11 +5,13 @@ package tz
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	// Fallback for names missing from the bundled archive (tzdata.go).
 	_ "time/tzdata"
 )
@@ -110,7 +112,7 @@ func Resolve(query string) (Place, error) {
 			if z, ok := zoneByName(name); ok {
 				return Place{Display: cityOf(name), Zone: name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}, nil
 			}
-			return Place{Display: cityOf(name), Zone: name}, nil
+			return linkPlace(name), nil
 		}
 	}
 	norm := normalize(q)
@@ -121,15 +123,31 @@ func Resolve(query string) (Place, error) {
 		return p, nil
 	}
 	if name, ok := ianaIndex[strings.ToLower(q)]; ok {
-		return Place{Display: cityOf(name), Zone: name}, nil
+		return linkPlace(name), nil
 	}
 	return Place{}, &NotFoundError{Query: query, Suggestions: suggest(norm)}
+}
+
+// linkPlace is a name that is not in zone1970.tab. National names such as
+// Europe/Amsterdam have a position of their own, historic ones do not.
+func linkPlace(name string) Place {
+	p := Place{Display: cityOf(name), Zone: name}
+	if z, ok := findZone(nationalZones, name); ok {
+		p.Lat, p.Lon, p.HasCoords = z.Lat, z.Lon, true
+	}
+	return p
 }
 
 // Zones returns the canonical zone table, sorted by name. Callers must
 // treat it as read-only.
 func Zones() []Zone {
 	return zones
+}
+
+// Names returns every key a place can be looked up by, sorted.
+func Names() []string {
+	buildOnce.Do(buildIndex)
+	return slices.Clone(indexKeys)
 }
 
 func buildIndex() {
@@ -152,6 +170,10 @@ func buildIndex() {
 		p := Place{Display: cityOf(z.Name), Zone: z.Name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}
 		add(normalize(z.Name), p)
 		add(normalize(cityOf(z.Name)), p)
+	}
+	for _, z := range nationalZones {
+		add(normalize(z.Name), linkPlace(z.Name))
+		add(normalize(cityOf(z.Name)), linkPlace(z.Name))
 	}
 	// Aliases override zone-derived keys on purpose: if a curated entry
 	// disagrees with a derived one, the curated one is the deliberate pick.
@@ -176,9 +198,13 @@ func buildIndex() {
 }
 
 func zoneByName(name string) (Zone, bool) {
-	i := sort.Search(len(zones), func(i int) bool { return zones[i].Name >= name })
-	if i < len(zones) && zones[i].Name == name {
-		return zones[i], true
+	return findZone(zones, name)
+}
+
+func findZone(list []Zone, name string) (Zone, bool) {
+	i := sort.Search(len(list), func(i int) bool { return list[i].Name >= name })
+	if i < len(list) && list[i].Name == name {
+		return list[i], true
 	}
 	return Zone{}, false
 }
@@ -222,6 +248,27 @@ var accentFold = map[rune]string{
 	'ź': "z", 'ż': "z", 'ž': "z",
 	'ğ': "g", 'ł': "l", 'đ': "d", 'ț': "t",
 	'ß': "ss", 'æ': "ae", 'œ': "oe",
+}
+
+// ASCII spells a name without accents: "São Paulo" → "Sao Paulo". Letters
+// it has no spelling for become "?".
+func ASCII(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 128 {
+			b.WriteRune(r)
+			continue
+		}
+		folded, ok := accentFold[unicode.ToLower(r)]
+		switch {
+		case !ok:
+			folded = "?"
+		case unicode.IsUpper(r):
+			folded = strings.ToUpper(folded[:1]) + folded[1:]
+		}
+		b.WriteString(folded)
+	}
+	return b.String()
 }
 
 // parseFixedOffset handles "utc+5", "gmt-3", "utc+05:30" style queries.

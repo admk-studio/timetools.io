@@ -223,6 +223,29 @@ func TestNextTransition(t *testing.T) {
 	}
 }
 
+func TestCapitalsResolve(t *testing.T) {
+	for query, want := range map[string]string{
+		"zagreb": "Europe/Zagreb", "sarajevo": "Europe/Sarajevo", "skopje": "Europe/Skopje",
+		"ljubljana": "Europe/Ljubljana", "bratislava": "Europe/Bratislava", "bern": "Europe/Zurich",
+		"luanda": "Africa/Luanda", "harare": "Africa/Harare", "lusaka": "Africa/Lusaka",
+		"yaoundé": "Africa/Douala", "rabat": "Africa/Casablanca", "pretoria": "Africa/Johannesburg",
+		"phnom penh": "Asia/Phnom_Penh", "vientiane": "Asia/Vientiane", "astana": "Asia/Almaty",
+		"georgetown": "America/Guyana", "suva": "Pacific/Fiji", "calcutta": "Asia/Kolkata",
+		"ho_chi_minh_city": "Asia/Ho_Chi_Minh",
+	} {
+		p, err := Resolve(query)
+		if err != nil || p.Zone != want || !p.HasCoords {
+			t.Errorf("%s = %+v, %v; want %s with a position", query, p, err, want)
+		}
+	}
+	if p, _ := Resolve("europe/amsterdam"); !p.HasCoords {
+		t.Error("Europe/Amsterdam has no position")
+	}
+	if p, _ := Resolve("us/pacific"); p.HasCoords {
+		t.Error("US/Pacific is a region, not a city")
+	}
+}
+
 func TestSuggestionTokenUsable(t *testing.T) {
 	// Whatever we suggest must itself resolve; a suggestion that 404s is
 	// worse than none.

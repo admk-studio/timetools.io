@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,53 +25,32 @@ import (
 func main() {
 	tab := flag.String("tab", "/usr/share/zoneinfo/zone1970.tab", "path to zone1970.tab")
 	iso := flag.String("iso", "", "path to iso3166.tab (default: next to -tab)")
+	zoneTab := flag.String("zonetab", "", "path to zone.tab (default: next to -tab)")
 	flag.Parse()
 	if *iso == "" {
 		*iso = filepath.Join(filepath.Dir(*tab), "iso3166.tab")
+	}
+	if *zoneTab == "" {
+		*zoneTab = filepath.Join(filepath.Dir(*tab), "zone.tab")
 	}
 	countries, err := readCountries(*iso)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	f, err := os.Open(*tab)
+	zones, err := readZones(*tab)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer f.Close()
-
-	type zone struct {
-		name      string
-		countries string
-		lat, lon  float64
-	}
-	var zones []zone
-
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) < 3 {
-			log.Fatalf("malformed line: %q", line)
-		}
-		lat, lon, err := parseISO6709(fields[1])
-		if err != nil {
-			log.Fatalf("bad coordinates %q for %s: %v", fields[1], fields[2], err)
-		}
-		zones = append(zones, zone{
-			name:      fields[2],
-			countries: fields[0],
-			lat:       lat,
-			lon:       lon,
-		})
-	}
-	if err := sc.Err(); err != nil {
+	national, err := readZones(*zoneTab)
+	if err != nil {
 		log.Fatal(err)
 	}
-	sort.Slice(zones, func(i, j int) bool { return zones[i].name < zones[j].name })
+	canonical := map[string]bool{}
+	for _, z := range zones {
+		canonical[z.name] = true
+	}
+	national = slices.DeleteFunc(national, func(z zone) bool { return canonical[z.name] })
 
 	// Flag city-name collisions so the resolver's override table can be
 	// kept honest. These go to stderr; the generated file goes to stdout.
@@ -92,13 +72,19 @@ func main() {
 	fmt.Println()
 	fmt.Println("package tz")
 	fmt.Println()
-	fmt.Println("var zones = []Zone{")
-	for _, z := range zones {
-		fmt.Printf("\t{Name: %q, Countries: %q, Lat: %s, Lon: %s, HasCoords: true},\n",
-			z.name, z.countries, trimFloat(z.lat), trimFloat(z.lon))
+	printZones := func(name string, zones []zone) {
+		fmt.Printf("var %s = []Zone{\n", name)
+		for _, z := range zones {
+			fmt.Printf("\t{Name: %q, Countries: %q, Lat: %s, Lon: %s, HasCoords: true},\n",
+				z.name, z.countries, trimFloat(z.lat), trimFloat(z.lon))
+		}
+		fmt.Println("}")
+		fmt.Println()
 	}
-	fmt.Println("}")
-	fmt.Println()
+	printZones("zones", zones)
+	fmt.Println("// nationalZones are the names in zone.tab that share another zone's clock")
+	fmt.Println("// since 1970, such as Europe/Amsterdam.")
+	printZones("nationalZones", national)
 	fmt.Println("// countryNames maps ISO 3166 codes to names, from iso3166.tab.")
 	fmt.Println("var countryNames = map[string]string{")
 	codes := make([]string, 0, len(countries))
@@ -110,6 +96,40 @@ func main() {
 		fmt.Printf("\t%q: %q,\n", code, countries[code])
 	}
 	fmt.Println("}")
+}
+
+type zone struct {
+	name      string
+	countries string
+	lat, lon  float64
+}
+
+// readZones reads zone1970.tab or zone.tab, sorted by zone name.
+func readZones(path string) ([]zone, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var zones []zone
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) < 3 {
+			return nil, fmt.Errorf("malformed line in %s: %q", path, line)
+		}
+		lat, lon, err := parseISO6709(fields[1])
+		if err != nil {
+			return nil, fmt.Errorf("bad coordinates %q for %s: %v", fields[1], fields[2], err)
+		}
+		zones = append(zones, zone{name: fields[2], countries: fields[0], lat: lat, lon: lon})
+	}
+	sort.Slice(zones, func(i, j int) bool { return zones[i].name < zones[j].name })
+	return zones, sc.Err()
 }
 
 func readCountries(path string) (map[string]string, error) {

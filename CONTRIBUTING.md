@@ -44,9 +44,9 @@ Then add a line to `TestResolve` in `internal/tz/tz_test.go` and run
 
 The zone rules the service uses live in `internal/tz/zoneinfo.zip`,
 built by `gen/tzzip` from a compiled IANA zoneinfo directory (one that
-contains `tzdata.zi`, such as `/usr/share/zoneinfo` or the `zoneinfo`
+contains `tzdata.zi`, `zone.tab` and `zone1970.tab`, such as `/usr/share/zoneinfo` or the `zoneinfo`
 folder of the `tzdata` package on PyPI). `internal/tz/zones_gen.go` is
-generated from that directory's `zone1970.tab` and `iso3166.tab`, and the
+generated from that directory's `zone1970.tab`, `zone.tab` and `iso3166.tab`, and the
 complete name/link index in `internal/tz/names_gen.go` from the archive.
 After a tz release, point `TZDIR` at the new data and regenerate:
 

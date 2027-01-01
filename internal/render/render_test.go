@@ -48,7 +48,7 @@ func TestCard(t *testing.T) {
 		"daylight saving time",
 		// Accuracy is asserted with tolerances in the solar package;
 		// here we only care that the line is present and formatted.
-		"sunrise 05:38",
+		"sunrise 05:39", // US Naval Observatory: 05:39 and 20:25
 		"sunset 20:25",
 		"clocks go back 1h on Sun, Nov 3 at 02:00",
 		"unix 1721137267",
@@ -167,7 +167,7 @@ func TestHelp(t *testing.T) {
 	got := Help(testInstant, Options{Plain: true, BaseURL: "timetools.io", Repo: "github.com/x/y"})
 	for _, want := range []string{
 		"timetools.io",
-		"curl timetools.io/tokyo",
+		"curl -L timetools.io/tokyo",
 		"unix 1721137267",
 		"github.com/x/y",
 	} {
@@ -179,7 +179,7 @@ func TestHelp(t *testing.T) {
 
 func TestErrorText(t *testing.T) {
 	got := ErrorText("tokio", []string{"tokyo"}, Options{Plain: true, BaseURL: "timetools.io"})
-	if !strings.Contains(got, "tokio") || !strings.Contains(got, "curl timetools.io/tokyo") {
+	if !strings.Contains(got, "tokio") || !strings.Contains(got, "curl -L timetools.io/tokyo") {
 		t.Errorf("error text missing pieces:\n%s", got)
 	}
 }
@@ -245,5 +245,49 @@ func TestOverlapCalendarBoundaries(t *testing.T) {
 				t.Errorf("missing skipped-hour marker: %s", cells)
 			}
 		})
+	}
+}
+
+func TestDayMarkersTwoDaysApart(t *testing.T) {
+	// 10:30 UTC on 1 January: still 31 December in Pago Pago, already
+	// 2 January in Kiritimati.
+	now := time.Date(2027, 1, 1, 10, 30, 0, 0, time.UTC)
+	city := func(name string, hours int) City {
+		return City{Name: name, Zone: name, Now: now.In(time.FixedZone(name, hours*3600))}
+	}
+	pago, kiri := city("Pago Pago", -11), city("Kiritimati", 14)
+	if got := Table([]City{pago, kiri}, Options{Plain: true}); !strings.Contains(got, "Sat, Jan 2 +2d") {
+		t.Errorf("missing +2d:\n%s", got)
+	}
+	if got := Table([]City{kiri, pago}, Options{Plain: true}); !strings.Contains(got, "Thu, Dec 31 -2d") {
+		t.Errorf("missing -2d:\n%s", got)
+	}
+}
+
+func TestPlainIsASCII(t *testing.T) {
+	for _, q := range []string{"brasilia", "medellin", "krakow", "reykjavik"} {
+		c := mustCity(t, q)
+		for _, out := range []string{
+			Card(c, Options{Plain: true}),
+			Table([]City{c, mustCity(t, "tokyo")}, Options{Plain: true}),
+			ErrorText("zürich\u202e東", nil, Options{Plain: true}),
+		} {
+			for _, r := range out {
+				if r > 126 {
+					t.Errorf("%s: %q in plain output:\n%s", q, r, out)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestErrorTextIsSafeToPrint(t *testing.T) {
+	got := ErrorText("a\x1b]0;title\x07b\r\nc\u202ed\x9b31m", nil, Options{Plain: true})
+	if strings.ContainsAny(got, "\x1b\x07\r\u202e\u009b") || !strings.Contains(got, "a?]0;title?b??c") {
+		t.Errorf("control characters echoed: %q", got)
+	}
+	if got := ErrorText(strings.Repeat("x", 5000), nil, Options{}); len(got) > 400 {
+		t.Errorf("%d bytes for an overlong query", len(got))
 	}
 }

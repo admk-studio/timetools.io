@@ -31,7 +31,7 @@ func Card(c City, o Options) string {
 	}
 
 	b.WriteString("\n")
-	title := st.bold(st.cyan(c.Name))
+	title := st.bold(st.cyan(o.name(c.Name)))
 	if c.Zone != c.Name {
 		dash := " — "
 		if o.Plain {
@@ -93,10 +93,16 @@ func sunLine(day solar.Day, o Options, st styler) string {
 	}
 	f := o.timeFormat(false)
 	return strings.Join([]string{
-		st.dim("sunrise ") + day.Rise.Format(f),
-		st.dim("sunset ") + day.Set.Format(f),
+		st.dim("sunrise ") + clockMinute(day.Rise, f),
+		st.dim("sunset ") + clockMinute(day.Set, f),
 		st.dim("daylight ") + fmtDuration(day.Daylight()),
 	}, o.dot())
+}
+
+// clockMinute shows an event at its nearest minute, as almanacs do. A
+// running clock cuts the seconds off instead.
+func clockMinute(t time.Time, layout string) string {
+	return t.Add(30 * time.Second).Format(layout)
 }
 
 // transitionLine says what happens in wall-clock terms. The instant is

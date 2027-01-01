@@ -30,7 +30,7 @@ func Table(cities []City, o Options) string {
 
 	nameW := 0
 	for _, c := range cities {
-		if n := len([]rune(c.Name)); n > nameW {
+		if n := len([]rune(o.name(c.Name))); n > nameW {
 			nameW = n
 		}
 	}
@@ -41,7 +41,7 @@ func Table(cities []City, o Options) string {
 
 	timeF := o.timeFormat(false)
 	for _, c := range cities {
-		row := "  " + st.bold(st.cyan(pad(c.Name, nameW)))
+		row := "  " + st.bold(st.cyan(pad(o.name(c.Name), nameW)))
 		row += st.bold(pad(c.Now.Format(timeF), 10))
 		row += pad(dateCell(c, anchor, o), 16)
 		_, off := c.Now.Zone()
@@ -62,18 +62,17 @@ func Table(cities []City, o Options) string {
 // different calendar day than the reference city.
 func dateCell(c, anchor City, o Options) string {
 	cell := c.Now.Format("Mon, Jan 2")
-	switch a, b := dayOrdinal(anchor.Now), dayOrdinal(c.Now); {
-	case b > a:
-		cell += " +1d"
-	case b < a:
-		cell += " -1d"
+	if days := dayNumber(c.Now) - dayNumber(anchor.Now); days != 0 {
+		cell += fmt.Sprintf(" %+dd", days)
 	}
 	return cell
 }
 
-func dayOrdinal(t time.Time) int {
+// dayNumber counts calendar days, so dates in different zones can be
+// subtracted. Places 24 hours or more apart can be two dates apart.
+func dayNumber(t time.Time) int {
 	y, m, d := t.Date()
-	return y*10000 + int(m)*100 + d
+	return int(time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400)
 }
 
 // writeChart draws each city's working hours on the first city's
@@ -90,7 +89,7 @@ func writeChart(b *strings.Builder, cities []City, o Options, st styler, nameW i
 		work, off, now = "#", ".", "|"
 	}
 
-	b.WriteString("  " + st.dim(pad(fmt.Sprintf("working hours, on %s's clock", anchor.Name), 0)) + "\n")
+	b.WriteString("  " + st.dim(pad(fmt.Sprintf("working hours, on %s's clock", o.name(anchor.Name)), 0)) + "\n")
 	axis := make([]byte, 24)
 	for i := range axis {
 		axis[i] = ' '
@@ -120,7 +119,7 @@ func writeChart(b *strings.Builder, cities []City, o Options, st styler, nameW i
 				cells.WriteString(st.dim(off))
 			}
 		}
-		b.WriteString("  " + st.cyan(pad(c.Name, nameW)) + cells.String() + "\n")
+		b.WriteString("  " + st.cyan(pad(o.name(c.Name), nameW)) + cells.String() + "\n")
 	}
 
 	if line := overlapLine(cities, midnight, o); line != "" {
@@ -166,7 +165,7 @@ func overlapLine(cities []City, midnight time.Time, o Options) string {
 		}
 		ranges = append(ranges, start+"-"+finish)
 	}
-	return fmt.Sprintf("everyone is at work %s, %s time", strings.Join(ranges, " and "), cities[0].Name)
+	return fmt.Sprintf("everyone is at work %s, %s time", strings.Join(ranges, " and "), o.name(cities[0].Name))
 }
 
 type workInterval struct{ start, end time.Time }

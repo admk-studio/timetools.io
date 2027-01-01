@@ -29,13 +29,13 @@ func Help(now time.Time, o Options) string {
 	b.WriteString("\n")
 
 	rows := [][2]string{
-		{"curl " + host + "/tokyo", "current time in Tokyo"},
-		{"curl " + host + "/nyc/london/tokyo", "compare cities, see overlap"},
-		{"curl " + host + "/est", "time zone abbreviations work too"},
-		{"curl " + host + "/utc+5:30", "any fixed UTC offset"},
-		{"curl " + host + "/unix", "epoch seconds, nothing else"},
-		{"curl " + host + "/utc", "UTC in RFC 3339, nothing else"},
-		{"curl " + host + "/zones?q=india", "search the zone list"},
+		{"curl -L " + host + "/tokyo", "current time in Tokyo"},
+		{"curl -L " + host + "/nyc/london/tokyo", "compare cities, see overlap"},
+		{"curl -L " + host + "/est", "time zone abbreviations work too"},
+		{"curl -L " + host + "/utc+5:30", "any fixed UTC offset"},
+		{"curl -L " + host + "/unix", "epoch seconds, nothing else"},
+		{"curl -L " + host + "/utc", "UTC in RFC 3339, nothing else"},
+		{"curl -L '" + host + "/zones?q=india'", "search the zone list"},
 	}
 	width := 0
 	for _, r := range rows {
@@ -47,7 +47,7 @@ func Help(now time.Time, o Options) string {
 		fmt.Fprintf(&b, "  %s   %s\n", pad(r[0], width), st.dim(r[1]))
 	}
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "  %s\n", st.dim("options: ?12 twelve-hour clock, ?plain no colors, ?format=json"))
+	fmt.Fprintf(&b, "  %s\n", st.dim("options: ?12 twelve-hour clock, ?plain no colors, ?format=json (quote the address)"))
 	if o.Repo != "" {
 		fmt.Fprintf(&b, "  %s\n", st.dim("open source: "+o.Repo))
 	}
@@ -60,16 +60,21 @@ func ErrorText(query string, suggestions []string, o Options) string {
 	st := styler{on: !o.Plain}
 	var b strings.Builder
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "  I don't know a place called %s.\n", st.bold(query))
+	fmt.Fprintf(&b, "  I don't know a place called %s.\n", st.bold(o.name(Echo(query))))
 	if len(suggestions) > 0 {
 		b.WriteString("\n")
 		fmt.Fprintf(&b, "  did you mean:\n")
 		for _, s := range suggestions {
-			fmt.Fprintf(&b, "    curl %s/%s\n", o.BaseURL, s)
+			fmt.Fprintf(&b, "    curl -L %s/%s\n", o.BaseURL, s)
 		}
 	}
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "  %s\n", st.dim("curl "+o.BaseURL+"/zones lists everything I know"))
+	fmt.Fprintf(&b, "  %s\n", st.dim("curl -L "+o.BaseURL+"/zones lists everything I know"))
 	b.WriteString("\n")
 	return b.String()
+}
+
+// TooManyText explains the limit on places in one comparison.
+func TooManyText(asked, limit int, o Options) string {
+	return fmt.Sprintf("\n  That is %d places. One comparison takes up to %d.\n\n", asked, limit)
 }

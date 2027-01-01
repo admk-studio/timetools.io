@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/admk-studio/timetools.io/internal/tz"
 )
 
 // fmtOffset renders seconds east of UTC as "+09:00" or "-04:30".
@@ -62,6 +65,32 @@ func hourDiff(from, to time.Time) string {
 		return "same time"
 	}
 	return fmtDelta(d)
+}
+
+// name is a place name as the chosen output can show it.
+func (o Options) name(s string) string {
+	if o.Plain {
+		return tz.ASCII(s)
+	}
+	return s
+}
+
+// maxEcho caps how much of an unknown query is repeated back.
+const maxEcho = 80
+
+// Echo makes text from a request safe to print. A link could otherwise
+// carry control characters that drive the reader's terminal.
+func Echo(s string) string {
+	runes := []rune(strings.ToValidUTF8(s, "?"))
+	if len(runes) > maxEcho {
+		runes = append(runes[:maxEcho], '…')
+	}
+	for i, r := range runes {
+		if !unicode.IsPrint(r) {
+			runes[i] = '?'
+		}
+	}
+	return string(runes)
 }
 
 // pad right-pads s with spaces to width (measured in runes, which is

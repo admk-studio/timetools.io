@@ -65,7 +65,7 @@ exact minute boundaries. Drop Tokyo and it tells you `everyone is at work
 | `/paris,texas`, `/san_jose,costa_rica` | one of several cities with the same name; the state or country follows |
 | `/ireland`, `/california` | a country, US state or Canadian province, if its clocks agree; otherwise you get a city for each time |
 | `/5pm_nyc_in_tokyo` | a conversion; with a date: `/2027-03-14_9:30_london_in_nyc` |
-| `/pst`, `/ist`, `/cet` | time zone abbreviations, as the place that uses them most: `/est` is New York, in summer too. For a fixed offset ask for `/utc-5` |
+| `/pst`, `/ist`, `/cet` | time zone abbreviations, as the place that uses them most: `/est` is New York, in summer too. For a fixed offset ask for `/utc-5`. A conversion says how it read one with several meanings |
 | `/utc+5:30`, `/gmt-3` | fixed UTC offsets |
 | `/miami`, `/geneva`, `/osaka` | cities that share a zone but not a sunrise — coordinates are per-city |
 | `/unix` | `1784022724` — epoch seconds, nothing else |
@@ -253,5 +253,8 @@ lines and its test.
 
 The public instance runs at **[timetools.io](https://timetools.io)**.
 Time zone rules come from the public-domain
-[IANA tz database](https://www.iana.org/time-zones); city names and positions
-(`internal/tz/cities.tsv.gz`) come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+[IANA tz database](https://www.iana.org/time-zones). City names, positions and
+zones (`internal/tz/cities.tsv.gz`) come from [GeoNames](https://www.geonames.org/)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not under the MIT
+license of the code. The list is a selection of its fields, and `gen/cities` corrects
+the zone of a few towns.

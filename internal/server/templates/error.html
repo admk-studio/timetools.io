@@ -11,6 +11,10 @@
   {{else}}
   <p>Try a city name (<code>/tokyo</code>), an IANA zone (<code>/europe/paris</code>), an abbreviation (<code>/pst</code>) or an offset (<code>/utc+5:30</code>).</p>
   {{end}}
+  <form class="search" action="/go" method="get" style="margin-top: 1.6rem">
+    <input name="q" aria-label="City, time zone or question" placeholder="A city, or 5pm nyc in tokyo" required maxlength="120" autocomplete="off" spellcheck="false">
+    <button type="submit">Show the time</button>
+  </form>
   {{end}}
 </section>
 {{template "foot" .}}{{end}}

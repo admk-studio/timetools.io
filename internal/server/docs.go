@@ -197,7 +197,7 @@ func examplesPage(host string) docPage {
 			{
 				ID: "shell", Title: "bash and zsh",
 				Text: []string{"Put this function in `~/.bashrc` or `~/.zshrc` and open a new terminal."},
-				Code: "t() {\n  local IFS=_\n  curl -sL \"" + site + "/$*\"\n}",
+				Code: "t() {\n  local IFS=_\n  curl -sL \"" + site + "/${*// /_}\"\n}",
 				After: []string{
 					"Then `t tokyo`, `t new york`, `t nyc/london/tokyo` and `t 5pm nyc in tokyo` all work.",
 					"When you type an address with a question mark yourself, put quotes around it. Without them zsh looks for a file of that name and stops with “no matches found”.",
@@ -244,7 +244,7 @@ func examplesPage(host string) docPage {
 			{
 				ID: "powershell", Title: "PowerShell",
 				Text:  []string{"The first line prints unix time. The function goes in your `$PROFILE`, and then `t tokyo` and `t 5pm nyc in tokyo` work as above."},
-				Code:  "Invoke-RestMethod " + site + "/unix\n\nfunction t { Invoke-RestMethod \"" + site + "/$($args -join '_')\" }",
+				Code:  "Invoke-RestMethod " + site + "/unix\n\nfunction t { Invoke-RestMethod \"" + site + "/$($args -join '_' -replace ' ', '_')\" }",
 				After: []string{"PowerShell turns times in JSON into its own date type in your local zone. Use the `unix` field when you need to be sure."},
 			},
 			{
@@ -288,7 +288,7 @@ func apiPage(host string, perMinute, burst int) docPage {
 			{
 				ID: "places", Title: "Names of places",
 				Text: []string{
-					"You can write a city with more than 15,000 people, a country, a US state or Canadian province, an IANA zone such as `Asia/Tokyo`, an abbreviation such as `pst`, or an offset such as `utc+5:30`. Where several cities share a name, the largest usually answers. Add the state or country to choose: `/paris,texas`, `/valencia,venezuela`.",
+					"You can write a city with more than 15,000 people, a country, a US state or Canadian province, an IANA zone such as `Asia/Tokyo`, an abbreviation such as `pst`, or an offset such as `utc+5:30`. Where several cities share a name, the largest usually answers, and the name in the answer tells you which one it is. Add the state or country to choose: `/paris,texas`, `/valencia,venezuela`.",
 					"A country with more than one time, such as Canada, answers 404 with a city for each.",
 				},
 				Code:  "curl -s '" + site + "/places?q=san+jose&format=json'",
@@ -297,7 +297,7 @@ func apiPage(host string, perMinute, burst int) docPage {
 			{
 				ID: "convert", Title: "Convert a time",
 				Code:  "curl -s '" + site + "/5pm_nyc_in_tokyo'\ncurl -s '" + site + "/2027-03-14_9:30_london_in_los_angeles/tokyo?format=json'",
-				After: []string{"Without a date it means today where the time was given. A time that the clocks skip answers 400. One that comes twice answers with the first and says so; `?occurrence=later` gives the second."},
+				After: []string{"Without a date it means today where the time was given. A time that the clocks skip answers 400. One that comes twice answers with the first and says so; `?occurrence=later` gives the second. An abbreviation with several meanings is read as the place that uses it most, `ist` as India for example, and the answer says so. In JSON these remarks are in `notes`."},
 			},
 			{
 				ID: "at", Title: "Another moment",
@@ -324,7 +324,7 @@ func apiPage(host string, perMinute, burst int) docPage {
 					"The clock answers in whole seconds, and the way to you takes time as well. To set a computer’s clock, use NTP.",
 					"Clock rules come from the IANA time zone database, release " + tz.DataVersion() + ". Sunrise and sunset are calculated and agree with the US Naval Observatory to about a minute, for a flat horizon.",
 					"The program keeps the address you call from in memory to count requests, and writes no log of what was asked. Cloudflare and the hosting server pass the request on and see the address, as on any website.",
-					"City names and positions come from GeoNames (geonames.org), under CC BY 4.0.",
+					"City names, positions and zones come from GeoNames (geonames.org), under the licence CC BY 4.0 (creativecommons.org/licenses/by/4.0). A few zones are corrected.",
 				},
 			},
 		},

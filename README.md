@@ -242,8 +242,8 @@ make test
 make fmt vet
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — adding your city is a
-three-line pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md) — adding a smaller city takes two
+lines and its test.
 
 ## License
 

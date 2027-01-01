@@ -155,19 +155,6 @@ footer .inner { width: min(880px, 100% - 2.5rem); margin: 0 auto; display: flex;
 </footer>
 <script>
 (function () {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    document.querySelectorAll(".code").forEach(function (box) {
-      var button = document.createElement("button");
-      button.type = "button"; button.className = "copy"; button.textContent = "Copy";
-      button.addEventListener("click", function () {
-        navigator.clipboard.writeText(box.querySelector("pre").textContent).then(function () {
-          button.textContent = "Copied";
-          setTimeout(function () { button.textContent = "Copy"; }, 2000);
-        }).catch(function () { button.textContent = "Select and copy"; });
-      });
-      box.appendChild(button);
-    });
-  }
   var clocks = document.querySelectorAll("[data-clock]");
   if (!clocks.length) return;
   function setDate(el, now, tz) {
@@ -200,6 +187,23 @@ footer .inner { width: min(880px, 100% - 2.5rem); margin: 0 auto; display: flex;
   }
   tick();
   setInterval(tick, 1000);
+})();
+</script>
+<script>
+(function () {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    document.querySelectorAll(".code").forEach(function (box) {
+      var button = document.createElement("button");
+      button.type = "button"; button.className = "copy"; button.textContent = "Copy";
+      button.addEventListener("click", function () {
+        navigator.clipboard.writeText(box.querySelector("pre").textContent).then(function () {
+          button.textContent = "Copied";
+          setTimeout(function () { button.textContent = "Copy"; }, 2000);
+        }).catch(function () { button.textContent = "Select and copy"; });
+      });
+      box.appendChild(button);
+    });
+  }
 })();
 </script>
 </body>

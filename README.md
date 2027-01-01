@@ -163,7 +163,7 @@ existing clients retain their limits and health checks remain available.
 
 The whole service is one static binary with **zero dependencies** — the
 time zone database, the city list and the sunrise math are compiled in. The container
-image is built `FROM scratch` and weighs under ten megabytes.
+image is built `FROM scratch` and weighs about eleven megabytes.
 
 ```sh
 git clone https://github.com/admk-studio/timetools.io && cd timetools.io

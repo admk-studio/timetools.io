@@ -78,8 +78,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	// not blanket-redirect to HTTPS. Instead we upgrade selectively:
 	// browsers get sent to HTTPS, terminals get their answer over HTTP.
 	// Only possible when a trusted proxy reports the original scheme.
-	if trustedIP(remoteIP(r), s.trustedProxies) && r.Header.Get("X-Forwarded-Proto") == "http" &&
-		negotiate(r) == formatHTML {
+	if s.forwardedScheme(r) == "http" && negotiate(r) == formatHTML {
 		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 		return
 	}
@@ -137,7 +136,7 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !s.limiter.allow(clientIP(r, s.trustedProxies)) {
+		if !s.limiter.allow(limiterKey(clientIP(r, s.trustedProxies))) {
 			w.Header().Set("Retry-After", "10")
 			s.writeText(w, http.StatusTooManyRequests,
 				"easy there — rate limit hit, try again in a few seconds\n")

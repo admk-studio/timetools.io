@@ -19,6 +19,12 @@ FROM scratch
 
 COPY --from=build /out/timetools /timetools
 
+# A container normally sits behind a proxy on a private network (Coolify,
+# Traefik, Caddy), possibly with Cloudflare in front. Without this every
+# visitor would share the proxy's address, and with it one request limit.
+ENV TT_TRUST_PROXY=true \
+    TT_TRUSTED_PROXIES=private,cloudflare
+
 USER 65534:65534
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s \

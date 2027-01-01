@@ -134,7 +134,8 @@ alias when='curl -s timetools.io/nyc/london/tokyo'
 
 ## Self-hosting
 
-The per-client limiter stores at most 8,192 identities. At capacity, new
+The limiter counts requests per IPv4 address or IPv6 /64 network and stores
+at most 8,192 identities. At capacity, new
 identities receive HTTP 429 until an idle bucket can be safely replaced;
 existing clients retain their limits and health checks remain available.
 
@@ -151,9 +152,15 @@ make build && ./bin/timetools
 
 Works out of the box on Coolify, CapRover, Fly.io, or a bare VPS: point
 the platform at this repo, it builds the Dockerfile, and `/health` is
-your health check. Behind a reverse proxy set `TT_TRUST_PROXY=true` and
+your health check. The image already trusts proxies on private networks and
+Cloudflare; set `TT_TRUST_PROXY=false` if you expose the container directly.
+
+Without the image, behind a reverse proxy, set `TT_TRUST_PROXY=true` and
 `TT_TRUSTED_PROXIES` to its IP addresses or CIDRs (for example,
-`127.0.0.1,::1` for a proxy on the same host). Startup fails if proxy
+`127.0.0.1,::1` for a proxy on the same host). Two names stand for whole
+lists: `private` for loopback and private networks, and `cloudflare` for
+Cloudflare's published addresses, in which case `CF-Connecting-IP` names the
+visitor. Startup fails if proxy
 trust is enabled without this list. Use the actual proxy addresses as
 seen by the server, including container network addresses where applicable.
 Only listed peers may supply forwarded headers. The proxy must overwrite
@@ -172,8 +179,8 @@ Everything is optional; defaults give a working server.
 | `TT_BASE_URL` | `timetools.io` | hostname printed in examples and hints |
 | `TT_RATE_RPM` | `120` | sustained requests/minute per client |
 | `TT_RATE_BURST` | `30` | extra burst allowance |
-| `TT_TRUST_PROXY` | `false` | enable forwarded headers from configured proxies |
-| `TT_TRUSTED_PROXIES` | *(empty)* | comma-separated proxy IPs/CIDRs; required when proxy trust is enabled |
+| `TT_TRUST_PROXY` | `false` (`true` in the image) | enable forwarded headers from configured proxies |
+| `TT_TRUSTED_PROXIES` | *(empty)* (`private,cloudflare` in the image) | comma-separated proxy IPs/CIDRs, `private`, `cloudflare`; required when proxy trust is enabled |
 | `TT_REPO_URL` | this repo | source link in the footer |
 | `TT_LINK_TEXT` / `TT_LINK_URL` | *(empty)* | optional footer link for your instance |
 

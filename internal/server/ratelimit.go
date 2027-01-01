@@ -2,6 +2,7 @@ package server
 
 import (
 	"container/list"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -75,6 +76,32 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
+// privateRanges is what "private" stands for in TT_TRUSTED_PROXIES: the
+// loopback and private networks a proxy on the same host connects from.
+var privateRanges = mustPrefixes(
+	"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+	"::1/128", "fc00::/7",
+)
+
+// cloudflareRanges is what "cloudflare" stands for: the addresses
+// published at https://www.cloudflare.com/ips/ (read 1 January 2027).
+var cloudflareRanges = mustPrefixes(
+	"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+	"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+	"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+	"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
+	"2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+)
+
+func mustPrefixes(values ...string) []netip.Prefix {
+	prefixes := make([]netip.Prefix, len(values))
+	for i, v := range values {
+		prefixes[i] = netip.MustParsePrefix(v)
+	}
+	return prefixes
+}
+
 // parseTrustedProxies requires explicit peers whenever forwarded headers are enabled.
 func parseTrustedProxies(cfg Config) ([]netip.Prefix, error) {
 	if !cfg.TrustProxy {
@@ -86,7 +113,11 @@ func parseTrustedProxies(cfg Config) ([]netip.Prefix, error) {
 	var prefixes []netip.Prefix
 	for _, value := range strings.Split(cfg.TrustedProxies, ",") {
 		value = strings.TrimSpace(value)
-		if ip, err := netip.ParseAddr(value); err == nil {
+		if strings.EqualFold(value, "private") {
+			prefixes = append(prefixes, privateRanges...)
+		} else if strings.EqualFold(value, "cloudflare") {
+			prefixes = append(prefixes, cloudflareRanges...)
+		} else if ip, err := netip.ParseAddr(value); err == nil {
 			ip = ip.Unmap()
 			prefixes = append(prefixes, netip.PrefixFrom(ip, ip.BitLen()))
 		} else if prefix, err := netip.ParsePrefix(value); err == nil {
@@ -119,6 +150,9 @@ func remoteIP(r *http.Request) netip.Addr {
 // Walk from the connected peer toward the client, stopping at the first
 // untrusted address. An untrusted leftmost header value cannot override it.
 // Malformed chains fall back to the connected peer, never a supplied identity.
+//
+// Cloudflare overwrites CF-Connecting-IP with the visitor's address, so once
+// the walk reaches a trusted Cloudflare address that header names the client.
 func clientIP(r *http.Request, prefixes []netip.Prefix) string {
 	peer := remoteIP(r)
 	if !peer.IsValid() {
@@ -126,7 +160,15 @@ func clientIP(r *http.Request, prefixes []netip.Prefix) string {
 	}
 	ip := peer
 	values := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(values) - 1; i >= 0 && trustedIP(ip, prefixes); i-- {
+	for i := len(values) - 1; trustedIP(ip, prefixes); i-- {
+		if trustedIP(ip, cloudflareRanges) {
+			if visitor, err := netip.ParseAddr(r.Header.Get("CF-Connecting-IP")); err == nil {
+				return visitor.Unmap().String()
+			}
+		}
+		if i < 0 {
+			break
+		}
 		next, err := netip.ParseAddr(strings.TrimSpace(values[i]))
 		if err != nil {
 			return peer.String()
@@ -134,4 +176,36 @@ func clientIP(r *http.Request, prefixes []netip.Prefix) string {
 		ip = next.Unmap()
 	}
 	return ip.String()
+}
+
+// limiterKey is the identity a client's requests are counted under. One
+// IPv6 customer usually holds a whole /64, so those count as one client.
+func limiterKey(client string) string {
+	ip, err := netip.ParseAddr(client)
+	if err != nil || ip.Is4() {
+		return client
+	}
+	prefix, err := ip.WithZone("").Prefix(64)
+	if err != nil {
+		return client
+	}
+	return prefix.String()
+}
+
+// forwardedScheme is the scheme the visitor used, as reported by a trusted
+// proxy, or "". Cloudflare's own header wins: behind it, X-Forwarded-Proto
+// can describe the connection from Cloudflare instead of the visitor's.
+func (s *Server) forwardedScheme(r *http.Request) string {
+	if !trustedIP(remoteIP(r), s.trustedProxies) {
+		return ""
+	}
+	if visitor := r.Header.Get("CF-Visitor"); visitor != "" {
+		var v struct {
+			Scheme string `json:"scheme"`
+		}
+		if json.Unmarshal([]byte(visitor), &v) == nil && v.Scheme != "" {
+			return v.Scheme
+		}
+	}
+	return r.Header.Get("X-Forwarded-Proto")
 }

@@ -9,7 +9,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 //go:embed static/3c742b38d7cf4a149482bb6a3d50c987.txt
@@ -83,6 +88,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	head, rest, _ := strings.Cut(rawPath(r), "/")
+	switch strings.ToLower(head) {
+	case "week":
+		s.handleWeek(w, r, rest)
+		return
+	case "until":
+		s.handleUntil(w, r, rest)
+		return
+	}
+
 	switch trimPath(r) {
 	case "":
 		s.handleRoot(w, r)
@@ -95,9 +110,21 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case "version":
 		s.writeText(w, http.StatusOK, s.cfg.Version+"\n")
 	case "unix", "epoch":
-		s.writeText(w, http.StatusOK, fmt.Sprintf("%d\n", s.now().Unix()))
+		if at, ok := s.localMoment(w, r, ""); ok {
+			s.writeText(w, http.StatusOK, fmt.Sprintf("%d\n", at.Unix()))
+		}
 	case "utc":
-		s.writeText(w, http.StatusOK, s.now().UTC().Format(time.RFC3339)+"\n")
+		if at, ok := s.localMoment(w, r, ""); ok {
+			s.writeText(w, http.StatusOK, at.Format(time.RFC3339)+"\n")
+		}
+	case "places":
+		s.handlePlaces(w, r)
+	case "go":
+		s.handleGo(w, r)
+	case "examples":
+		s.handleDocs(w, r, "examples")
+	case "api":
+		s.handleDocs(w, r, "api")
 	case "zones":
 		s.handleZones(w, r)
 	case "3c742b38d7cf4a149482bb6a3d50c987.txt":
@@ -150,7 +177,8 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if err := recover(); err != nil {
-				s.log.Error("panic serving request", "path", r.URL.Path, "err", err)
+				// Without the address: the API page says requests aren't logged.
+				s.log.Error("panic serving request", "err", err, "stack", string(debug.Stack()))
 				http.Error(w, "internal error", http.StatusInternalServerError)
 			}
 		}()
@@ -179,5 +207,21 @@ func (s *Server) writeJSON(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	setDataHeaders(w)
 	w.WriteHeader(status)
-	w.Write(append(body, '\n'))
+	w.Write(append(escapeControls(body), '\n'))
+}
+
+// escapeControls writes what a terminal could act on, or hide, as \u escapes.
+// encoding/json only does so below U+0020, which leaves the C1 controls.
+func escapeControls(body []byte) []byte {
+	var out []byte
+	for _, r := range string(body) {
+		if r >= 0x7f && !unicode.IsPrint(r) {
+			for _, unit := range utf16.Encode([]rune{r}) {
+				out = fmt.Appendf(out, "\\u%04x", unit)
+			}
+			continue
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return out
 }

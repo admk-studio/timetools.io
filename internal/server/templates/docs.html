@@ -1,0 +1,12 @@
+{{define "docs"}}{{template "head" .}}{{with .Doc}}
+<h1>{{.Heading}}</h1>
+<p class="tagline">{{.Lead}}</p>
+<p class="contents">{{range $i, $s := .Sections}}{{if $i}} · {{end}}<a href="#{{$s.ID}}">{{$s.Title}}</a>{{end}}</p>
+{{range .Sections}}
+<section id="{{.ID}}">
+  <h2>{{.Title}}</h2>
+  {{range .Text}}<p>{{code .}}</p>
+  {{end}}{{if .Code}}<div class="code"><pre class="term" tabindex="0">{{.Code}}</pre></div>
+  {{end}}{{range .After}}<p>{{code .}}</p>
+  {{end}}</section>
+{{end}}{{end}}{{template "foot" .}}{{end}}

@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build run test vet fmt generate docker clean
+.PHONY: build run test vet fmt generate cities docker clean
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags="$(LDFLAGS)" -o bin/timetools ./cmd/timetools
@@ -28,6 +28,12 @@ generate:
 	go run ./gen/zones -tab $(TZDIR)/zone1970.tab > internal/tz/zones_gen.go
 	go run ./gen/tznames > internal/tz/names_gen.go
 	gofmt -w internal/tz/zones_gen.go internal/tz/names_gen.go
+
+# Regenerates the city list from GeoNames (see CONTRIBUTING.md).
+GEONAMES ?= geonames
+
+cities:
+	go run ./gen/cities -dir $(GEONAMES) -out internal/tz/cities.tsv.gz
 
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t timetools .

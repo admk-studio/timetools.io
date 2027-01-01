@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/admk-studio/timetools.io/internal/tz"
 )
@@ -42,7 +44,7 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 		"time": &c.Time, "occurrence": &c.Occurrence,
 	} {
 		if q.Has(key) {
-			*field = strings.TrimSpace(q.Get(key))
+			*field = strings.TrimSpace(printable(q.Get(key)))
 		}
 	}
 	d := s.pageBase("Time Zone Converter — "+s.cfg.BaseURL,
@@ -59,12 +61,12 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 	}
 	from, err := tz.Resolve(c.From)
 	if err != nil {
-		fail(http.StatusBadRequest, "Choose a valid starting city or time zone, such as London or Europe/London.")
+		fail(http.StatusBadRequest, converterPlaceError(err, "Choose a valid starting city or time zone, such as London or Europe/London."))
 		return
 	}
 	to, err := tz.Resolve(c.To)
 	if err != nil {
-		fail(http.StatusBadRequest, "Choose a valid destination city or time zone, such as Tokyo or Asia/Tokyo.")
+		fail(http.StatusBadRequest, converterPlaceError(err, "Choose a valid destination city or time zone, such as Tokyo or Asia/Tokyo."))
 		return
 	}
 	fromLoc, err := from.Location()
@@ -159,6 +161,25 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 		ShareURL: "/timezone-converter?" + share.Encode(),
 	}
 	s.renderPage(w, "converter", d)
+}
+
+// printable drops what the page could not show when it repeats an input.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+}
+
+func converterPlaceError(err error, unknown string) string {
+	var nf *tz.NotFoundError
+	if errors.As(err, &nf) && nf.Several != "" {
+		return fmt.Sprintf("%s has more than one time. Choose a city there, such as %s.",
+			nf.Several, strings.ReplaceAll(strings.Join(nf.Suggestions, ", "), "_", " "))
+	}
+	return unknown
 }
 
 func parseConverterTime(date, clock string) (time.Time, error) {

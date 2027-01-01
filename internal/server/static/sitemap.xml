@@ -2,6 +2,8 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://timetools.io/</loc></url>
   <url><loc>https://timetools.io/timezone-converter</loc></url>
+  <url><loc>https://timetools.io/examples</loc></url>
+  <url><loc>https://timetools.io/api</loc></url>
   <url><loc>https://timetools.io/Africa/Abidjan</loc></url>
   <url><loc>https://timetools.io/Africa/Algiers</loc></url>
   <url><loc>https://timetools.io/Africa/Bissau</loc></url>

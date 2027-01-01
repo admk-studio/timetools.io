@@ -1,6 +1,5 @@
 {{define "converter"}}{{template "head" .}}
 <style>
-.converter-home { display: inline-block; margin-bottom: 1.1rem; font-size: .88rem; }
 .converter-form { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.4rem; }
 .converter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.4rem; }
 .converter-field { min-width: 0; }
@@ -25,7 +24,7 @@
 .converter-result .card p { max-width: none; }
 .converter-result .card .big { color: var(--text); font-size: clamp(2rem, 6vw, 2.8rem); margin: .35rem 0; }
 .converter-result .card.destination { border-color: var(--accent); }
-.converter-result .eyebrow { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: .5rem; }
+.converter-result .eyebrow { font-size: .75rem; color: var(--muted); margin-bottom: .5rem; }
 .converter-result .offset { margin-top: .7rem; font-size: .9rem; }
 .converter-result .dst { font-size: .78rem; }
 .converter-result .day { color: var(--accent); font-size: .8rem; margin-top: .5rem; }
@@ -43,7 +42,6 @@
   .converter-actions .primary { width: 100%; }
 }
 </style>
-<a class="converter-home" href="/">← {{.BaseURL}}</a>
 <h1>Time Zone Converter</h1>
 <p class="tagline">One moment, two places. Convert a date and time with daylight saving taken into account.</p>
 

@@ -38,6 +38,9 @@ type Place struct {
 	Zone      string
 	Lat, Lon  float64
 	HasCoords bool
+	// Slug is the address of a place from the city list, without the
+	// slash. It is empty where the display name already works as one.
+	Slug string
 
 	fixed *time.Location // set for UTC±HH:MM queries only
 }
@@ -73,13 +76,18 @@ func loadLocation(name string) (*time.Location, error) {
 }
 
 // NotFoundError is returned by Resolve for unknown places. Suggestions
-// holds up to three query strings the caller can offer as corrections.
+// holds query strings the caller can offer: up to three corrections, or one
+// city for each time when the query is an area with several.
 type NotFoundError struct {
 	Query       string
+	Several     string // name of a country or state with more than one time
 	Suggestions []string
 }
 
 func (e *NotFoundError) Error() string {
+	if e.Several != "" {
+		return fmt.Sprintf("%s has more than one time", e.Several)
+	}
 	return fmt.Sprintf("unknown place %q", e.Query)
 }
 
@@ -92,40 +100,59 @@ var (
 
 // Resolve maps a query to a Place. It accepts city names ("tokyo",
 // "new york"), aliases and abbreviations ("nyc", "pst"), full IANA names
-// in any case ("america/new_york"), and fixed offsets ("utc+5:30").
+// in any case ("america/new_york"), fixed offsets ("utc+5:30"), countries
+// and cities of a state or country ("paris,texas").
 func Resolve(query string) (Place, error) {
+	if p, ok := Lookup(query); ok {
+		return p, nil
+	}
+	q := strings.TrimSpace(query)
+	norm := normalize(q)
+	if norm == "" || offsetSyntax(q) {
+		return Place{}, &NotFoundError{Query: query}
+	}
+	if p, err, ok := resolveCity(q); ok {
+		return p, err
+	}
+	return Place{}, &NotFoundError{Query: query, Suggestions: suggestCities(norm, suggest(norm), 3)}
+}
+
+// offsetSyntax reports whether a query is written as an offset, which must
+// not fall through to the forgiving matching of city names.
+func offsetSyntax(q string) bool {
+	lower := strings.ToLower(q)
+	return strings.HasPrefix(lower, "utc+") || strings.HasPrefix(lower, "utc-") ||
+		strings.HasPrefix(lower, "gmt+") || strings.HasPrefix(lower, "gmt-")
+}
+
+// Lookup is the quick part of Resolve: offsets, zone names and the curated
+// table, without the city list and without suggestions.
+func Lookup(query string) (Place, bool) {
 	buildOnce.Do(buildIndex)
 
 	q := strings.TrimSpace(query)
 	if p, ok := parseFixedOffset(q); ok {
-		return p, nil
+		return p, true
 	}
-	// Reject malformed offset syntax before forgiving city normalization.
-	lower := strings.ToLower(q)
-	if strings.HasPrefix(lower, "utc+") || strings.HasPrefix(lower, "utc-") ||
-		strings.HasPrefix(lower, "gmt+") || strings.HasPrefix(lower, "gmt-") {
-		return Place{}, &NotFoundError{Query: query}
+	if offsetSyntax(q) {
+		return Place{}, false
 	}
 	// Preserve punctuation in full IANA names, especially Etc/GMT+N versus -N.
 	if strings.Contains(q, "/") {
 		if name, ok := ianaIndex[strings.ToLower(strings.ReplaceAll(q, " ", "_"))]; ok {
 			if z, ok := zoneByName(name); ok {
-				return Place{Display: cityOf(name), Zone: name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}, nil
+				return Place{Display: cityOf(name), Zone: name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}, true
 			}
-			return linkPlace(name), nil
+			return linkPlace(name), true
 		}
 	}
-	norm := normalize(q)
-	if norm == "" {
-		return Place{}, &NotFoundError{Query: query}
-	}
-	if p, ok := index[norm]; ok {
-		return p, nil
+	if p, ok := index[normalize(q)]; ok {
+		return p, true
 	}
 	if name, ok := ianaIndex[strings.ToLower(q)]; ok {
-		return linkPlace(name), nil
+		return linkPlace(name), true
 	}
-	return Place{}, &NotFoundError{Query: query, Suggestions: suggest(norm)}
+	return Place{}, false
 }
 
 // linkPlace is a name that is not in zone1970.tab. National names such as
@@ -182,6 +209,9 @@ func buildIndex() {
 		if p.Display == "" {
 			p.Display = cityOf(a.Zone)
 		}
+		if strings.Contains(p.Display, ",") { // "León, Mexico" is found as "leon"
+			p.Slug = strings.ReplaceAll(key, " ", "_")
+		}
 		if !a.HasCoords {
 			if z, ok := zoneByName(a.Zone); ok {
 				p.Lat, p.Lon, p.HasCoords = z.Lat, z.Lon, true
@@ -217,8 +247,9 @@ func cityOf(zoneName string) string {
 }
 
 // normalize reduces a query to lowercase letters and digits so that
-// "New_York", "new york" and "NewYork" all collide. Common Latin accents
-// fold to ASCII so "São Paulo" and "Zürich" work too.
+// "New_York", "new york" and "NewYork" all collide. Latin accents fold to
+// ASCII so "São Paulo" and "Hà Nội" work too. Letters of other scripts stay:
+// dropping them would turn a name we can't read into a different one.
 func normalize(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -229,26 +260,54 @@ func normalize(s string) string {
 		case r > 127:
 			if folded, ok := accentFold[r]; ok {
 				b.WriteString(folded)
+			} else if unicode.IsNumber(r) || unicode.IsLetter(r) && !unicode.Is(unicode.Lm, r) {
+				b.WriteRune(r)
 			}
 		}
 	}
 	return b.String()
 }
 
-var accentFold = map[rune]string{
-	'à': "a", 'á': "a", 'â': "a", 'ã': "a", 'ä': "a", 'å': "a", 'ā': "a", 'ă': "a", 'ą': "a",
-	'ç': "c", 'ć': "c", 'č': "c",
-	'è': "e", 'é': "e", 'ê': "e", 'ë': "e", 'ē': "e", 'ė': "e", 'ę': "e", 'ě': "e",
-	'ì': "i", 'í': "i", 'î': "i", 'ï': "i", 'ī': "i", 'ı': "i",
-	'ñ': "n", 'ń': "n", 'ň': "n",
-	'ò': "o", 'ó': "o", 'ô': "o", 'õ': "o", 'ö': "o", 'ø': "o", 'ō': "o",
-	'ù': "u", 'ú': "u", 'û': "u", 'ü': "u", 'ū': "u", 'ů': "u",
-	'ý': "y", 'ÿ': "y",
-	'ś': "s", 'š': "s", 'ş': "s", 'ș': "s",
-	'ź': "z", 'ż': "z", 'ž': "z",
-	'ğ': "g", 'ł': "l", 'đ': "d", 'ț': "t",
-	'ß': "ss", 'æ': "ae", 'œ': "oe",
-}
+// accentFold spells Latin letters without their accents.
+var accentFold = func() map[rune]string {
+	fold := map[rune]string{}
+	for plain, letters := range map[string]string{
+		"a":  "əàáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ",
+		"ae": "æǣǽ",
+		"b":  "ḃḅḇ",
+		"c":  "çćĉċčḉ",
+		"d":  "ðďđḋḍḏḑḓ",
+		"e":  "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ",
+		"f":  "ḟ",
+		"g":  "ĝğġģǧǵḡ",
+		"h":  "ĥħȟḣḥḧḩḫẖ",
+		"i":  "ìíîïĩīĭįıǐȉȋḭḯỉị",
+		"j":  "ĵǰ",
+		"k":  "ķǩḱḳḵ",
+		"l":  "ĺļľłḷḹḻḽ",
+		"m":  "ḿṁṃ",
+		"n":  "ñńņňŋǹṅṇṉṋ",
+		"o":  "òóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ",
+		"oe": "œ",
+		"p":  "ṕṗ",
+		"r":  "ŕŗřȑȓṙṛṝṟ",
+		"s":  "śŝşšșṡṣṥṧṩ",
+		"ss": "ß",
+		"t":  "ţťŧțṫṭṯṱẗ",
+		"th": "þ",
+		"u":  "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự",
+		"v":  "ṽṿ",
+		"w":  "ŵẁẃẅẇẉẘ",
+		"x":  "ẋẍ",
+		"y":  "ýÿŷȳẏẙỳỵỷỹ",
+		"z":  "źżžẑẓẕ",
+	} {
+		for _, r := range letters {
+			fold[r] = plain
+		}
+	}
+	return fold
+}()
 
 // ASCII spells a name without accents: "São Paulo" → "Sao Paulo". Letters
 // it has no spelling for become "?".
@@ -259,7 +318,22 @@ func ASCII(s string) string {
 			b.WriteRune(r)
 			continue
 		}
-		folded, ok := accentFold[unicode.ToLower(r)]
+		switch r {
+		case '‘', '’', 'ʻ', 'ʼ':
+			b.WriteByte('\'')
+			continue
+		case '–', '—':
+			b.WriteByte('-')
+			continue
+		}
+		if unicode.Is(unicode.Mn, r) { // an accent written on its own
+			continue
+		}
+		lower := unicode.ToLower(r)
+		folded, ok := accentFold[lower]
+		if lower < 128 { // İ
+			folded, ok = string(lower), true
+		}
 		switch {
 		case !ok:
 			folded = "?"
@@ -375,7 +449,8 @@ func suggest(norm string) []string {
 // suggestionToken renders a place as something the user can put straight
 // back into a URL path.
 func suggestionToken(p Place) string {
-	return strings.ToLower(strings.ReplaceAll(p.Display, " ", "_"))
+	name, _, _ := strings.Cut(p.Display, " (") // "Bali (Denpasar)"
+	return strings.ToLower(strings.ReplaceAll(name, " ", "_"))
 }
 
 func levenshtein(a, b string) int {
@@ -438,7 +513,7 @@ func SameCountry(zoneName string) (country string, others []Zone) {
 			others = append(others, o)
 		}
 	}
-	return countryNames[code], others
+	return countryName(code), others
 }
 
 // Label is the zone name without its continent, for link text:

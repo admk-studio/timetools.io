@@ -1,23 +1,20 @@
 {{define "error"}}{{template "head" .}}
-<h1><a href="/">{{.BaseURL}}</a></h1>
-<p class="tagline">that didn't work</p>
-
-<section>
+<section style="margin-top: 0">
   {{if .Limit}}
-  <h3>Too many places at once</h3>
+  <h1>Too many places at once</h1>
   <p>One address compares up to {{.Limit}} places. Split the list over two addresses.</p>
   {{else}}
-  <h3>No place called “{{.Query}}”</h3>
+  {{if .Several}}<h1>{{.Several}} has more than one time</h1>{{else}}<h1>No place called “{{.Query}}”</h1>{{end}}
   {{if .Suggestions}}
-  <p>Did you mean:</p>
-  <div class="cards">
-    {{range .Suggestions}}
-    <div class="card"><h2><a href="/{{.}}">{{.}}</a></h2></div>
-    {{end}}
-  </div>
+  <p>{{if .Several}}Choose a city:{{else}}Did you mean:{{end}}</p>
+  <p class="zone-links">{{range $i, $s := .Suggestions}}{{if $i}} · {{end}}<a href="/{{$s}}">{{spaced $s}}</a>{{end}}</p>
   {{else}}
   <p>Try a city name (<code>/tokyo</code>), an IANA zone (<code>/europe/paris</code>), an abbreviation (<code>/pst</code>) or an offset (<code>/utc+5:30</code>).</p>
   {{end}}
+  <form class="search" action="/go" method="get" style="margin-top: 1.6rem">
+    <input name="q" aria-label="City, time zone or question" placeholder="A city, or 5pm nyc in tokyo" required maxlength="120" autocomplete="off" spellcheck="false">
+    <button type="submit">Show the time</button>
+  </form>
   {{end}}
 </section>
 {{template "foot" .}}{{end}}

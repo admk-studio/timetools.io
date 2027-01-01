@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/admk-studio/timetools.io/internal/server"
+	"github.com/admk-studio/timetools.io/internal/tz"
 )
 
 // version is stamped by the linker; see the Makefile.
@@ -47,6 +48,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	go tz.Warm()
 	httpSrv := srv.HTTPServer()
 	errCh := make(chan error, 1)
 	go func() {

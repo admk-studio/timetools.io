@@ -13,6 +13,7 @@ import (
 type jsonResponse struct {
 	Generated time.Time      `json:"generated"`
 	Locations []jsonLocation `json:"locations"`
+	Notes     []string       `json:"notes,omitempty"` // conversions: how a time or name was read
 }
 
 type jsonLocation struct {
@@ -42,7 +43,13 @@ type jsonTransition struct {
 
 // JSON renders the machine-readable version of one or more cities.
 func JSON(cities []City, generated time.Time) ([]byte, error) {
+	return JSONWithNotes(cities, generated, nil)
+}
+
+// JSONWithNotes is JSON plus what the reader of a conversion should know.
+func JSONWithNotes(cities []City, generated time.Time, notes []string) ([]byte, error) {
 	resp := jsonResponse{
+		Notes:     notes,
 		Generated: generated.UTC().Truncate(time.Second),
 		Locations: make([]jsonLocation, 0, len(cities)),
 	}

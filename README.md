@@ -17,7 +17,7 @@ $ curl -L timetools.io/tokyo
 
 No signup, no API key, no JavaScript required. One URL gives you the
 current time, UTC offset, DST status, the next clock change, and sunrise
-and sunset — for national capitals, other large cities and every IANA time
+and sunset — for every city with more than 15,000 people and every IANA time
 zone, in your terminal, as JSON, or in a browser.
 
 `-L` makes curl follow the redirect to HTTPS. In scripts, write
@@ -62,11 +62,17 @@ exact minute boundaries. Drop Tokyo and it tells you `everyone is at work
 | `/tokyo`, `/new_york`, `/são_paulo` | city names, spacing and accents forgiven |
 | `/nyc`, `/sf`, `/kl` | common abbreviations |
 | `/america/new_york` | any IANA zone name, any capitalization |
-| `/pst`, `/ist`, `/cet` | time zone abbreviations, as the place that uses them most: `/est` is New York, in summer too. For a fixed offset ask for `/utc-5` |
+| `/paris,texas`, `/san_jose,costa_rica` | one of several cities with the same name; the state or country follows |
+| `/ireland`, `/california` | a country, US state or Canadian province, if its clocks agree; otherwise you get a city for each time |
+| `/5pm_nyc_in_tokyo` | a conversion; with a date: `/2027-03-14_9:30_london_in_nyc` |
+| `/pst`, `/ist`, `/cet` | time zone abbreviations, as the place that uses them most: `/est` is New York, in summer too. For a fixed offset ask for `/utc-5`. A conversion says how it read one with several meanings |
 | `/utc+5:30`, `/gmt-3` | fixed UTC offsets |
 | `/miami`, `/geneva`, `/osaka` | cities that share a zone but not a sunrise — coordinates are per-city |
 | `/unix` | `1784022724` — epoch seconds, nothing else |
 | `/utc` | `2026-07-14T09:52:20Z` — nothing else |
+| `/week`, `/week/tokyo` | `2026-W53` — the ISO 8601 week, nothing else |
+| `/until/2027-12-25` | `358` — days to a date, nothing else |
+| `/places?q=san+jose` | find a city and its address |
 | `/zones?q=india` | search the zone list |
 
 Typos get suggestions (`/tokio` → *did you mean tokyo?*), and everything
@@ -131,7 +137,15 @@ than 120 requests a minute from one address answer 429 with `Retry-After`.
 | --- | --- |
 | `?12` | 12-hour clock |
 | `?plain` | no colors, pure ASCII — for pipes and logs |
+| `?at=1798761600` | another moment, as unix seconds or RFC 3339, 1970 to 2100 |
+| `?line` | one line per place, for status bars: `Tokyo 09:00` |
+| `?line=%H:%M+%Z` | the same in your own format, with the letters of `date`, and `%N` for the name |
 | `?format=json` / `?format=html` / `?format=text` | force a format |
+
+[timetools.io/examples](https://timetools.io/examples) has blocks to copy
+for bash, zsh, tmux, status bars, cron and systemd in another zone, GitHub
+Actions, PowerShell, JavaScript and Python. `curl -L timetools.io/examples`
+prints them.
 
 ### Handy aliases
 
@@ -148,8 +162,8 @@ identities receive HTTP 429 until an idle bucket can be safely replaced;
 existing clients retain their limits and health checks remain available.
 
 The whole service is one static binary with **zero dependencies** — the
-time zone database and the sunrise math are compiled in. The container
-image is built `FROM scratch` and weighs a few megabytes.
+time zone database, the city list and the sunrise math are compiled in. The container
+image is built `FROM scratch` and weighs about eleven megabytes.
 
 ```sh
 git clone https://github.com/admk-studio/timetools.io && cd timetools.io
@@ -201,6 +215,10 @@ Everything is optional; defaults give a working server.
   currently release 2026f) embedded in the binary, so it is
   self-contained even in an empty container and picks up a tz release
   without waiting for a Go release.
+- **Cities** — names people type most are a curated table
+  (`internal/tz/aliases.go`), which always wins. Everything else comes from
+  the GeoNames list of places with more than 15,000 inhabitants; among
+  cities with the same name the largest answers.
 - **Next clock change** — Go doesn't expose the zone transition table,
   so the server probes forward and binary-searches the exact second the
   offset changes. That's how it can say *clocks go back 1h on Sun,
@@ -224,8 +242,8 @@ make test
 make fmt vet
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — adding your city is a
-three-line pull request.
+See [CONTRIBUTING.md](CONTRIBUTING.md) — adding a smaller city takes two
+lines and its test.
 
 ## License
 
@@ -235,5 +253,8 @@ three-line pull request.
 
 The public instance runs at **[timetools.io](https://timetools.io)**.
 Time zone rules come from the public-domain
-[IANA tz database](https://www.iana.org/time-zones); the positions of some
-capitals come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+[IANA tz database](https://www.iana.org/time-zones). City names, positions and
+zones (`internal/tz/cities.tsv.gz`) come from [GeoNames](https://www.geonames.org/)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not under the MIT
+license of the code. The list is a selection of its fields, and `gen/cities` corrects
+the zone of a few towns.

@@ -98,3 +98,45 @@ func TestDaylight(t *testing.T) {
 		t.Errorf("equatorial equinox daylight = %v, want ~12h", dl)
 	}
 }
+
+// Times from the US Naval Observatory (aa.usno.navy.mil, read 1 January
+// 2027), which rounds to the minute. High latitudes are where a position
+// taken only once a day goes wrong.
+func TestAgainstNavalObservatory(t *testing.T) {
+	for _, tt := range []struct {
+		place     string
+		lat, lon  float64
+		offset    int // hours east of UTC
+		date      string
+		rise, set string
+	}{
+		{"Helsinki", 60.17, 24.97, 2, "2027-01-20", "09:01", "16:02"},
+		{"Helsinki", 60.17, 24.97, 2, "2027-04-28", "04:27", "20:10"},
+		{"Tromsø", 69.65, 18.96, 1, "2027-01-20", "10:38", "13:13"},
+		{"Tromsø", 69.65, 18.96, 1, "2027-08-14", "02:39", "20:55"},
+		{"Nuuk", 64.18, -51.72, -2, "2027-04-28", "05:10", "21:41"},
+		{"London", 51.51, -0.13, 0, "2027-08-14", "04:44", "19:25"},
+		{"Resolute", 74.6956, -94.8292, -6, "2027-04-28", "01:08", "23:54"},
+		{"Resolute", 74.6956, -94.8292, -6, "2027-08-14", "00:47", "23:33"},
+		{"Resolute", 74.6956, -94.8292, -6, "2027-10-31", "10:03", "14:01"},
+		{"Ushuaia", -54.8, -68.3, -3, "2027-01-20", "05:32", "21:56"},
+		{"Inuvik", 68.35, -133.72, -6, "2027-10-31", "11:05", "18:11"},
+	} {
+		loc := time.FixedZone("", tt.offset*3600)
+		date, err := time.ParseInLocation("2006-01-02", tt.date, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		day := Compute(date, tt.lat, tt.lon)
+		if day.K != Normal {
+			t.Errorf("%s %s: kind %v", tt.place, tt.date, day.K)
+			continue
+		}
+		checkClose(t, tt.place+" sunrise", day.Rise, tt.date+" "+tt.rise, loc, 90*time.Second)
+		checkClose(t, tt.place+" sunset", day.Set, tt.date+" "+tt.set, loc, 90*time.Second)
+	}
+	loc := time.FixedZone("", -6*3600)
+	if day := Compute(time.Date(2027, 1, 20, 0, 0, 0, 0, loc), 74.6956, -94.8292); day.K != PolarNight {
+		t.Errorf("Resolute in January: kind %v, want polar night", day.K)
+	}
+}

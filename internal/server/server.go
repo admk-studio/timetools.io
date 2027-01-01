@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -83,6 +84,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	head, rest, _ := strings.Cut(rawPath(r), "/")
+	switch strings.ToLower(head) {
+	case "week":
+		s.handleWeek(w, r, rest)
+		return
+	case "until":
+		s.handleUntil(w, r, rest)
+		return
+	}
+
 	switch trimPath(r) {
 	case "":
 		s.handleRoot(w, r)
@@ -95,9 +106,21 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case "version":
 		s.writeText(w, http.StatusOK, s.cfg.Version+"\n")
 	case "unix", "epoch":
-		s.writeText(w, http.StatusOK, fmt.Sprintf("%d\n", s.now().Unix()))
+		if at, ok := s.localMoment(w, r, ""); ok {
+			s.writeText(w, http.StatusOK, fmt.Sprintf("%d\n", at.Unix()))
+		}
 	case "utc":
-		s.writeText(w, http.StatusOK, s.now().UTC().Format(time.RFC3339)+"\n")
+		if at, ok := s.localMoment(w, r, ""); ok {
+			s.writeText(w, http.StatusOK, at.Format(time.RFC3339)+"\n")
+		}
+	case "places":
+		s.handlePlaces(w, r)
+	case "go":
+		s.handleGo(w, r)
+	case "examples":
+		s.handleDocs(w, r, "examples")
+	case "api":
+		s.handleDocs(w, r, "api")
 	case "zones":
 		s.handleZones(w, r)
 	case "3c742b38d7cf4a149482bb6a3d50c987.txt":

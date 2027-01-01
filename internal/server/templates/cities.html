@@ -1,17 +1,27 @@
 {{define "cities"}}{{template "head" .}}
-<h1><a href="/">{{.BaseURL}}</a></h1>
-<p class="tagline">current local time</p>
-
+<h1>{{.Heading}}</h1>
+{{$fixed := .Fixed}}{{$one := eq (len .Cities) 1}}
+{{if $one}}{{range .Cities}}
+<div class="now">
+  <div class="big clock"{{if not $fixed}} data-clock{{end}} data-offset="{{.OffsetSecs}}"{{if .NextAt}} data-next-at="{{.NextAt}}" data-next-offset="{{.NextOffset}}"{{end}}>{{.Time}}</div>
+  <div class="date" data-date>{{.Date}}</div>
+  <div class="facts">
+    <p>{{if ne .Zone .Name}}{{.Zone}}, {{end}}{{.Offset}}{{if .Abbrev}} ({{.Abbrev}}){{end}}{{if .Status}}, {{.Status}}{{end}}</p>
+    {{if .Sunrise}}<p>Sunrise {{.Sunrise}}, sunset {{.Sunset}}, {{.Daylight}} of daylight</p>{{else if .Daylight}}<p>{{.Daylight}}</p>{{end}}
+    {{if .Change}}<p class="change">{{.Change}}</p>{{else}}<p>No clock change in the next 15 months</p>{{end}}
+  </div>
+</div>
+<p class="hint"><a href="{{.Convert}}">Convert a time from {{.Name}} →</a></p>
+{{end}}{{else}}
 <div class="cards">
 {{range .Cities}}
   <div class="card">
     <h2>{{.Name}}</h2>
     <div class="zone">{{.Zone}}</div>
-    <div class="big clock" data-clock data-offset="{{.OffsetSecs}}"{{if .NextAt}} data-next-at="{{.NextAt}}" data-next-offset="{{.NextOffset}}"{{end}}>{{.Time}}</div>
+    <div class="big clock"{{if not $fixed}} data-clock{{end}} data-offset="{{.OffsetSecs}}"{{if .NextAt}} data-next-at="{{.NextAt}}" data-next-offset="{{.NextOffset}}"{{end}}>{{.Time}}</div>
     <div class="date" data-date>{{.Date}}</div>
     <dl>
       <dt>offset</dt><dd>{{.Offset}}{{if .Abbrev}} ({{.Abbrev}}){{end}}</dd>
-      {{if .Status}}<dt>status</dt><dd>{{.Status}}</dd>{{end}}
       {{if .Sunrise}}<dt>sunrise</dt><dd>{{.Sunrise}}</dd><dt>sunset</dt><dd>{{.Sunset}}</dd>{{end}}
       {{if .Daylight}}<dt>daylight</dt><dd>{{.Daylight}}</dd>{{end}}
     </dl>
@@ -20,11 +30,32 @@
   </div>
 {{end}}
 </div>
+<section>
+  <h2>Working hours side by side</h2>
+  <p>Green is 09:00 to 18:00 in each place, on the first place’s clock. The yellow mark is {{if .Fixed}}the hour you asked about{{else}}the hour in which this page was opened{{end}}.</p>
+  <pre class="term" tabindex="0" aria-label="Working hours">{{.Terminal}}</pre>
+</section>
+{{end}}
+{{if .Elsewhere}}
+<section>
+  <h2>{{if .Fixed}}At that moment elsewhere{{else}}At {{(index .Cities 0).Minute}} in {{(index .Cities 0).Name}}{{end}}</h2>
+  <table class="rows">
+    {{range .Elsewhere}}<tr><td><a href="{{.Href}}">{{.Name}}</a></td><td class="clock">{{.Time}}</td><td>{{.Difference}}</td></tr>
+    {{end}}
+  </table>
+</section>
+{{end}}
+{{if .Namesakes}}
+<section>
+  <h2>Other places of this name</h2>
+  <p class="zone-links">{{range $i, $z := .Namesakes}}{{if $i}} · {{end}}<a href="{{$z.Href}}">{{$z.Label}}</a>{{end}}</p>
+</section>
+{{end}}
 {{if .Related}}
 <section>
-  <h3>Other time zones in {{.Country}}</h3>
+  <h2>Other time zones in {{.Country}}</h2>
   <p class="zone-links">{{range $i, $z := .Related}}{{if $i}} · {{end}}<a href="{{$z.Href}}">{{$z.Label}}</a>{{end}}</p>
 </section>
 {{end}}
-<p class="hint">Same thing in a terminal: <code>curl -L {{.BaseURL}}{{range .Cities}}/{{.Name | urlquery}}{{end}}</code></p>
+<p class="hint">The same in a terminal: <code>curl -L {{.BaseURL}}{{range .Cities}}{{.Path}}{{end}}</code></p>
 {{template "foot" .}}{{end}}

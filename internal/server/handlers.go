@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/admk-studio/timetools.io/internal/render"
 	"github.com/admk-studio/timetools.io/internal/solar"
@@ -97,12 +98,30 @@ func containsCode(csv, code string) bool {
 func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
 	places, err := resolvePath(rawPath(r))
 	if err != nil {
+		if c, ok, cerr := parseConversion(rawPath(r)); ok {
+			var nf *tz.NotFoundError
+			var many tooManyError
+			switch {
+			case cerr == nil:
+				s.handleConversion(w, r, c)
+			case errors.As(cerr, &nf), errors.As(cerr, &many):
+				s.respondNotFound(w, r, cerr)
+			default:
+				s.badRequest(w, r, cerr.Error())
+			}
+			return
+		}
 		s.respondNotFound(w, r, err)
+		return
+	}
+	at, given, err := s.moment(r)
+	if err != nil {
+		s.badRequest(w, r, err.Error())
 		return
 	}
 	cities := make([]render.City, len(places))
 	for i, p := range places {
-		city, err := s.buildCityChecked(p)
+		city, err := buildCityAt(p, at)
 		if err != nil {
 			// A place that resolves but whose zone won't load means our
 			// data is broken, not the user's request.
@@ -112,7 +131,22 @@ func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
 		}
 		cities[i] = city
 	}
-	s.respondCities(w, r, cities, negotiate(r))
+	if layout, ok := rawParam(r, "line"); ok {
+		s.respondLine(w, r, cities, layout)
+		return
+	}
+	if f := negotiate(r); f != formatHTML {
+		s.respondCities(w, r, cities, f)
+		return
+	}
+	d := s.citiesData(cities)
+	d.Fixed = given
+	if len(cities) == 1 {
+		d.addContext(rawPath(r), places[0], cities[0])
+	} else if given {
+		d.Heading = strings.Replace(d.Heading, "Current time", "Time", 1)
+	}
+	s.renderPage(w, "cities", d)
 }
 
 // resolvePath turns a URL path into places. A whole path with slashes is
@@ -187,6 +221,26 @@ func (s *Server) respondNotFound(w http.ResponseWriter, r *http.Request, err err
 	if errors.As(err, &nf) {
 		query, suggestions = nf.Query, nf.Suggestions
 	}
+	if nf != nil && nf.Several != "" {
+		switch negotiate(r) {
+		case formatJSON:
+			body, _ := json.Marshal(struct {
+				Error       string   `json:"error"`
+				Query       string   `json:"query"`
+				Place       string   `json:"place"`
+				Suggestions []string `json:"suggestions"`
+			}{"more than one time", query, nf.Several, suggestions})
+			s.writeJSON(w, http.StatusNotFound, body)
+		case formatHTML:
+			d := s.errorData(query, suggestions)
+			d.Title = nf.Several + " has more than one time — " + s.cfg.BaseURL
+			d.Several = nf.Several
+			s.renderPageStatus(w, http.StatusNotFound, "error", d)
+		default:
+			s.writeText(w, http.StatusNotFound, render.SeveralText(nf.Several, suggestions, s.options(r)))
+		}
+		return
+	}
 	switch negotiate(r) {
 	case formatJSON:
 		s.writeJSON(w, http.StatusNotFound, notFoundJSON(query, suggestions))
@@ -204,12 +258,17 @@ func (s *Server) buildCity(p tz.Place) render.City {
 }
 
 func (s *Server) buildCityChecked(p tz.Place) (render.City, error) {
+	return buildCityAt(p, s.now())
+}
+
+// buildCityAt assembles the view model for one place at one moment.
+func buildCityAt(p tz.Place, at time.Time) (render.City, error) {
 	loc, err := p.Location()
 	if err != nil {
 		return render.City{}, err
 	}
-	now := s.now().In(loc)
-	c := render.City{Name: p.Display, Zone: p.Zone, Now: now}
+	now := at.In(loc)
+	c := render.City{Name: p.Display, Zone: p.Zone, Now: now, Slug: p.Slug}
 	if p.HasCoords {
 		day := solar.Compute(now, p.Lat, p.Lon)
 		c.Sun = &day

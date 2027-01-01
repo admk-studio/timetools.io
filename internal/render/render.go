@@ -15,6 +15,7 @@ type City struct {
 	Name string    // display name, e.g. "New York"
 	Zone string    // IANA name, e.g. "America/New_York"
 	Now  time.Time // current time, in the city's location
+	Slug string    // its address, when the name does not work as one
 	Sun  *solar.Day
 	Next *tz.Transition // nil when no offset change is coming
 }

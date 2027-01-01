@@ -1,51 +1,45 @@
 {{define "landing"}}{{template "head" .}}
-<h1>{{.BaseURL}}</h1>
-<p class="tagline">The time service you can curl. Current time, time zones, DST changes and sunrise for cities worldwide — in your terminal, as JSON, or right here.</p>
+<h1>The time anywhere, from your terminal</h1>
+<p class="tagline">Type <code>curl -L {{.BaseURL}}/</code> and a city. You get the time there, the offset, the next clock change, sunrise and sunset. Free, without a key or an account.</p>
 
-<p style="margin-bottom: 1.5rem">Planning a call or meeting? <a href="/timezone-converter">Convert a date and time between time zones →</a></p>
+<div class="code"><pre class="term" tabindex="0" aria-label="Terminal example">curl -L {{.BaseURL}}/tokyo</pre></div>
+<pre class="term" tabindex="0" aria-label="The answer" style="margin: .6rem 0 1.8rem">{{.Terminal}}</pre>
 
-<div class="term"><span class="p">$</span> curl -L {{.BaseURL}}/tokyo
-
-  <span class="cy">Tokyo</span> — <span class="c">Asia/Tokyo</span>
-
-  <span class="g">22:41:07</span>  Tuesday, 14 July 2026
-  UTC+09:00 · JST · no seasonal clock changes
-
-  sunrise 04:36 · sunset 18:58 · daylight 14h22m
-
-<span class="p">$</span> curl -L {{.BaseURL}}/nyc/london/tokyo   <span class="c"># compare, with working-hours overlap</span>
-<span class="p">$</span> curl -L {{.BaseURL}}/unix              <span class="c"># epoch seconds</span>
-<span class="p">$</span> curl -L '{{.BaseURL}}/berlin?format=json'</div>
-
-<div class="cards">
-  <div class="card">
-    <h2>Your time</h2>
-    <div class="zone">as your browser reports it</div>
-    <div class="big clock" data-clock data-local></div>
-    <div class="date" data-date></div>
-  </div>
-  <div class="card">
-    <h2>UTC</h2>
-    <div class="zone">UTC</div>
-    <div class="big clock" data-clock data-offset="0"></div>
-    <div class="date" data-date></div>
-  </div>
-</div>
+<form class="search" action="/go" method="get">
+  <input name="q" aria-label="City, time zone or question" placeholder="Try it here: a city, or 5pm nyc in tokyo" required maxlength="120" autocomplete="off" spellcheck="false">
+  <button type="submit">Show the time</button>
+</form>
+<p class="try">For example <a href="/nyc/london/tokyo">nyc/london/tokyo</a>, <a href="/5pm_nyc_in_tokyo">5pm nyc in tokyo</a> or <a href="/utc+5:30">utc+5:30</a></p>
 
 <section>
-  <h3>What it knows</h3>
-  <p>Cities and time zones: <code>/tokyo</code>, <code>/new_york</code>, <code>/america/new_york</code>, abbreviations like <code>/pst</code> and <code>/ist</code>, fixed offsets like <code>/utc+5:30</code>. Ask for several at once — <code>/nyc/london/tokyo</code> — and you get a comparison table with the hours your teams overlap. Each answer includes the UTC offset, whether daylight saving is active and when the clocks change next, plus sunrise and sunset for the city you asked about.</p>
+  <h2>More to ask</h2>
+  <pre class="term" tabindex="0" aria-label="Commands">curl -L {{.BaseURL}}/nyc/london/tokyo     <span class="c"># compare, with the hours everyone works</span>
+curl -L {{.BaseURL}}/5pm_nyc_in_tokyo     <span class="c"># convert a time</span>
+curl -L {{.BaseURL}}/paris,texas          <span class="c"># the other Paris</span>
+curl -L {{.BaseURL}}/week                 <span class="c"># ISO week number</span>
+curl -L {{.BaseURL}}/until/2027-12-25     <span class="c"># days to a date</span>
+curl -L {{.BaseURL}}/unix                 <span class="c"># epoch seconds</span>
+curl -L '{{.BaseURL}}/tokyo?line'         <span class="c"># one line, for a status bar</span>
+curl -L '{{.BaseURL}}/berlin?format=json' <span class="c"># for scripts</span></pre>
+  <p><a href="/examples">Examples to copy</a> for bash, zsh, tmux, cron in another zone, GitHub Actions and PowerShell. <a href="/api">The API page</a> describes every address, field and limit.</p>
 </section>
 
 <section>
-  <h3>Current time in major cities</h3>
+  <h2>Your time and UTC</h2>
+  <table class="rows">
+    <tr><td>Your time, as your browser reports it</td><td><span class="clock" data-clock data-local></span></td></tr>
+    <tr><td>UTC</td><td><span class="clock" data-clock data-offset="0"></span></td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Current time in major cities</h2>
   <p class="zone-links"><a href="/America/New_York">New York</a> · <a href="/America/Chicago">Chicago</a> · <a href="/America/Denver">Denver</a> · <a href="/America/Los_Angeles">Los Angeles</a> · <a href="/America/Sao_Paulo">São Paulo</a> · <a href="/Europe/London">London</a> · <a href="/Europe/Paris">Paris</a> · <a href="/Europe/Berlin">Berlin</a> · <a href="/Europe/Warsaw">Warsaw</a> · <a href="/Europe/Belgrade">Belgrade</a> · <a href="/Europe/Athens">Athens</a> · <a href="/Europe/Helsinki">Helsinki</a> · <a href="/Europe/Vilnius">Vilnius</a> · <a href="/Europe/Riga">Riga</a> · <a href="/Asia/Dubai">Dubai</a> · <a href="/Asia/Kolkata">Kolkata</a> · <a href="/Asia/Singapore">Singapore</a> · <a href="/Asia/Tokyo">Tokyo</a> · <a href="/Australia/Adelaide">Adelaide</a> · <a href="/Australia/Melbourne">Melbourne</a> · <a href="/Australia/Sydney">Sydney</a></p>
+  <p>Planning a call? <a href="/timezone-converter">Convert a date and time between time zones</a>.</p>
 </section>
 
-<section>
-  <h3>For scripts</h3>
-  <p>Append <code>?format=json</code> or send <code>Accept: application/json</code> and every city, zone and comparison answers in JSON whose fields are never renamed or removed. <code>/unix</code> and <code>/utc</code> return bare values for shell one-liners. In zsh and other shells, put quotes around an address with a question mark in it.</p>
-</section>
-
-<p class="hint">Try <code>curl -L {{.BaseURL}}</code> from a terminal — this page answers in plain text there.</p>
+{{if .RepoName}}<section>
+  <h2>Run your own</h2>
+  <p>The whole service is one small program without dependencies, under the MIT license: <a href="{{.RepoHref}}">{{.RepoName}}</a>. It carries its own time zone rules and city list, so it also works on a network without internet.</p>
+</section>{{end}}
 {{template "foot" .}}{{end}}

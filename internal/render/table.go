@@ -26,8 +26,20 @@ const (
 //	London     ····█████████···········
 func Table(cities []City, o Options) string {
 	st := styler{on: !o.Plain}
-	anchor := cities[0]
 
+	var b strings.Builder
+	b.WriteString("\n")
+	nameW := writeRows(&b, cities, o, st)
+	b.WriteString("\n")
+	writeChart(&b, cities, o, st, nameW)
+	b.WriteString("\n")
+	return b.String()
+}
+
+// writeRows writes one line per city and returns the width of the name
+// column, for a chart below it to line up with.
+func writeRows(b *strings.Builder, cities []City, o Options, st styler) int {
+	anchor := cities[0]
 	nameW := 0
 	for _, c := range cities {
 		if n := len([]rune(o.name(c.Name))); n > nameW {
@@ -35,9 +47,6 @@ func Table(cities []City, o Options) string {
 		}
 	}
 	nameW += 3 // gutter between name and first column
-
-	var b strings.Builder
-	b.WriteString("\n")
 
 	timeF := o.timeFormat(false)
 	for _, c := range cities {
@@ -51,11 +60,7 @@ func Table(cities []City, o Options) string {
 		}
 		b.WriteString(strings.TrimRight(row, " ") + "\n")
 	}
-
-	b.WriteString("\n")
-	writeChart(&b, cities, o, st, nameW)
-	b.WriteString("\n")
-	return b.String()
+	return nameW
 }
 
 // dateCell shows the city's date, flagging cities that are already on a

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -59,12 +60,12 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 	}
 	from, err := tz.Resolve(c.From)
 	if err != nil {
-		fail(http.StatusBadRequest, "Choose a valid starting city or time zone, such as London or Europe/London.")
+		fail(http.StatusBadRequest, converterPlaceError(err, "Choose a valid starting city or time zone, such as London or Europe/London."))
 		return
 	}
 	to, err := tz.Resolve(c.To)
 	if err != nil {
-		fail(http.StatusBadRequest, "Choose a valid destination city or time zone, such as Tokyo or Asia/Tokyo.")
+		fail(http.StatusBadRequest, converterPlaceError(err, "Choose a valid destination city or time zone, such as Tokyo or Asia/Tokyo."))
 		return
 	}
 	fromLoc, err := from.Location()
@@ -159,6 +160,15 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 		ShareURL: "/timezone-converter?" + share.Encode(),
 	}
 	s.renderPage(w, "converter", d)
+}
+
+func converterPlaceError(err error, unknown string) string {
+	var nf *tz.NotFoundError
+	if errors.As(err, &nf) && nf.Several != "" {
+		return fmt.Sprintf("%s has more than one time. Choose a city there, such as %s.",
+			nf.Several, strings.ReplaceAll(strings.Join(nf.Suggestions, ", "), "_", " "))
+	}
+	return unknown
 }
 
 func parseConverterTime(date, clock string) (time.Time, error) {

@@ -18,7 +18,17 @@ import (
 var templateFS embed.FS
 
 func parseTemplates() (*template.Template, error) {
-	return template.ParseFS(templateFS, "templates/*.html")
+	return template.New("").Funcs(template.FuncMap{
+		"code": inlineCode,
+		"spaced": func(slug string) string {
+			words := strings.Fields(strings.NewReplacer("_", " ", ",", ", ").Replace(slug))
+			for i, w := range words {
+				r := []rune(w)
+				words[i] = strings.ToUpper(string(r[:1])) + string(r[1:])
+			}
+			return strings.Join(words, " ")
+		},
+	}).ParseFS(templateFS, "templates/*.html")
 }
 
 // pageData feeds every HTML page; unused fields stay zero.
@@ -35,7 +45,14 @@ type pageData struct {
 	Query       string
 	Suggestions []string
 	Limit       int    // error page: most places one address can compare
-	Canonical   string // address search engines should keep for this page
+	Several     string // error page: country or state with more than one time
+	Heading     string
+	Fixed       bool          // the moment came from ?at=, so clocks stand still
+	Doc         *docPage      // documentation pages
+	Terminal    template.HTML // what curl prints for this page
+	Elsewhere   []otherPlace  // single-city pages: the time in other cities
+	Namesakes   []zoneLink    // single-city pages: other cities of that name
+	Canonical   string        // address search engines should keep for this page
 	Converter   *converterData
 	Country     string     // single-city pages: the zone's country
 	Related     []zoneLink // single-city pages: other zones in that country
@@ -57,6 +74,8 @@ type cityView struct {
 	NextAt     int64
 	NextOffset int
 	Time       string
+	Minute     string // the time without seconds
+	Path       string // address of this place
 	Date       string
 	Offset     string
 	Abbrev     string
@@ -110,13 +129,22 @@ func cityPath(c render.City) string {
 
 // nameSegment is a place's name as a path segment, such as "/new_york".
 func nameSegment(c render.City) string {
-	return "/" + url.PathEscape(strings.ToLower(strings.ReplaceAll(tz.ASCII(c.Name), " ", "_")))
+	name := c.Slug
+	if name == "" {
+		name, _, _ = strings.Cut(c.Name, " (") // "Scotland (Edinburgh)"
+		name = strings.ToLower(strings.ReplaceAll(tz.ASCII(name), " ", "_"))
+	}
+	return "/" + strings.ReplaceAll(url.PathEscape(name), "%2C", ",")
 }
 
 func (s *Server) landingData() pageData {
 	d := s.pageBase(s.cfg.BaseURL+" — time from your terminal",
 		"A curl-able world clock: current time, time zones, DST changes and sunrise for cities and time zones worldwide.")
 	d.Canonical = s.pageURL("/")
+	opts := render.Options{BaseURL: s.cfg.BaseURL}
+	if tokyo, err := tz.Resolve("tokyo"); err == nil {
+		d.Terminal = terminalHTML(strings.Trim(render.Card(s.buildCity(tokyo), opts), "\n"))
+	}
 	return d
 }
 
@@ -151,6 +179,8 @@ func (s *Server) citiesData(cities []render.City) pageData {
 			d.Canonical += nameSegment(c)
 		}
 		d.Canonical = s.pageURL(d.Canonical)
+		d.Heading = "Current time in " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+		d.Terminal = terminalHTML(strings.Trim(render.Table(cities, render.Options{}), "\n"))
 	}
 	return d
 }
@@ -169,6 +199,8 @@ func newCityView(c render.City) cityView {
 		Zone:       c.Zone,
 		OffsetSecs: offset,
 		Time:       c.Now.Format("15:04:05"),
+		Minute:     c.Now.Format("15:04"),
+		Path:       nameSegment(c),
 		Date:       c.Now.Format("Monday, 2 January 2006"),
 		Offset:     "UTC" + fmtOffsetHTML(offset),
 	}
@@ -176,7 +208,9 @@ func newCityView(c render.City) cityView {
 	// fixed offsets resolve by their display name. The converter's default
 	// destination is New York, so New York itself converts to London.
 	from := c.Name
-	if strings.Contains(c.Zone, "/") {
+	if c.Slug != "" {
+		from = c.Slug
+	} else if strings.Contains(c.Zone, "/") {
 		from = c.Zone
 	}
 	v.Convert = "/timezone-converter?from=" + url.QueryEscape(from)
@@ -216,7 +250,7 @@ func newCityView(c render.City) cityView {
 			delta = -delta
 		}
 		v.Change = "clocks go " + dir + " " + formatDaylight(delta) +
-			" on " + wall.Format("Jan 2 at 15:04")
+			" on " + wall.Format("Monday, 2 January 2006 at 15:04")
 	}
 	return v
 }

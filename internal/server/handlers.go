@@ -96,8 +96,7 @@ func containsCode(csv, code string) bool {
 }
 
 func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
-	places, err := resolvePath(rawPath(r))
-	if err != nil {
+	if _, known := tz.Lookup(rawPath(r)); !known {
 		if c, ok, cerr := parseConversion(rawPath(r)); ok {
 			var nf *tz.NotFoundError
 			var many tooManyError
@@ -111,6 +110,9 @@ func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+	}
+	places, err := resolvePath(rawPath(r))
+	if err != nil {
 		s.respondNotFound(w, r, err)
 		return
 	}
@@ -153,7 +155,7 @@ func (s *Server) handleCities(w http.ResponseWriter, r *http.Request) {
 // tried as a single IANA name first ("America/New_York"), then each
 // segment as its own place ("nyc/london/tokyo").
 func resolvePath(path string) ([]tz.Place, error) {
-	if p, err := tz.Resolve(path); err == nil {
+	if p, ok := tz.Lookup(path); ok {
 		return []tz.Place{p}, nil
 	}
 	segments := strings.Split(path, "/")

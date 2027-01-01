@@ -100,43 +100,59 @@ var (
 
 // Resolve maps a query to a Place. It accepts city names ("tokyo",
 // "new york"), aliases and abbreviations ("nyc", "pst"), full IANA names
-// in any case ("america/new_york"), and fixed offsets ("utc+5:30").
+// in any case ("america/new_york"), fixed offsets ("utc+5:30"), countries
+// and cities of a state or country ("paris,texas").
 func Resolve(query string) (Place, error) {
-	buildOnce.Do(buildIndex)
-
+	if p, ok := Lookup(query); ok {
+		return p, nil
+	}
 	q := strings.TrimSpace(query)
-	if p, ok := parseFixedOffset(q); ok {
-		return p, nil
-	}
-	// Reject malformed offset syntax before forgiving city normalization.
-	lower := strings.ToLower(q)
-	if strings.HasPrefix(lower, "utc+") || strings.HasPrefix(lower, "utc-") ||
-		strings.HasPrefix(lower, "gmt+") || strings.HasPrefix(lower, "gmt-") {
-		return Place{}, &NotFoundError{Query: query}
-	}
-	// Preserve punctuation in full IANA names, especially Etc/GMT+N versus -N.
-	if strings.Contains(q, "/") {
-		if name, ok := ianaIndex[strings.ToLower(strings.ReplaceAll(q, " ", "_"))]; ok {
-			if z, ok := zoneByName(name); ok {
-				return Place{Display: cityOf(name), Zone: name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}, nil
-			}
-			return linkPlace(name), nil
-		}
-	}
 	norm := normalize(q)
-	if norm == "" {
+	if norm == "" || offsetSyntax(q) {
 		return Place{}, &NotFoundError{Query: query}
-	}
-	if p, ok := index[norm]; ok {
-		return p, nil
-	}
-	if name, ok := ianaIndex[strings.ToLower(q)]; ok {
-		return linkPlace(name), nil
 	}
 	if p, err, ok := resolveCity(q); ok {
 		return p, err
 	}
 	return Place{}, &NotFoundError{Query: query, Suggestions: suggestCities(norm, suggest(norm), 3)}
+}
+
+// offsetSyntax reports whether a query is written as an offset, which must
+// not fall through to the forgiving matching of city names.
+func offsetSyntax(q string) bool {
+	lower := strings.ToLower(q)
+	return strings.HasPrefix(lower, "utc+") || strings.HasPrefix(lower, "utc-") ||
+		strings.HasPrefix(lower, "gmt+") || strings.HasPrefix(lower, "gmt-")
+}
+
+// Lookup is the quick part of Resolve: offsets, zone names and the curated
+// table, without the city list and without suggestions.
+func Lookup(query string) (Place, bool) {
+	buildOnce.Do(buildIndex)
+
+	q := strings.TrimSpace(query)
+	if p, ok := parseFixedOffset(q); ok {
+		return p, true
+	}
+	if offsetSyntax(q) {
+		return Place{}, false
+	}
+	// Preserve punctuation in full IANA names, especially Etc/GMT+N versus -N.
+	if strings.Contains(q, "/") {
+		if name, ok := ianaIndex[strings.ToLower(strings.ReplaceAll(q, " ", "_"))]; ok {
+			if z, ok := zoneByName(name); ok {
+				return Place{Display: cityOf(name), Zone: name, Lat: z.Lat, Lon: z.Lon, HasCoords: true}, true
+			}
+			return linkPlace(name), true
+		}
+	}
+	if p, ok := index[normalize(q)]; ok {
+		return p, true
+	}
+	if name, ok := ianaIndex[strings.ToLower(q)]; ok {
+		return linkPlace(name), true
+	}
+	return Place{}, false
 }
 
 // linkPlace is a name that is not in zone1970.tab. National names such as

@@ -40,7 +40,13 @@ var (
 	regions    map[string][]int // normalized US, CA state name → its cities
 	countries  map[string]string
 	byCountry  map[string][]int
+	cityKeys   []cityKey // every spelling, in the order of cities
 )
+
+type cityKey struct {
+	key  string
+	city int
+}
 
 // regionCountries are the countries whose states and provinces are looked
 // up on their own ("texas", "ontario").
@@ -111,6 +117,7 @@ func loadCities() {
 		}
 		for _, key := range c.keys() {
 			cityIndex[key] = append(cityIndex[key], i)
+			cityKeys = append(cityKeys, cityKey{key, i})
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -354,19 +361,38 @@ func area(q, name string, in []int) (Place, error, bool) {
 	return p, nil, true
 }
 
+var (
+	offsetCache sync.Map // zone and day → yearOfOffsets
+	cachedDay   struct {
+		sync.Mutex
+		day string
+	}
+)
+
 // yearOfOffsets describes a zone's clock over the coming year, so zones
 // that always show the same time compare equal.
 func yearOfOffsets(zone string) string {
+	now := time.Now()
+	key := zone + now.UTC().Format(" 2006-01-02")
+	if v, ok := offsetCache.Load(key); ok {
+		return v.(string)
+	}
 	loc, err := loadLocation(zone)
 	if err != nil {
 		return zone
 	}
 	var b strings.Builder
-	now := time.Now()
 	for week := range 53 {
 		_, offset := now.AddDate(0, 0, 7*week).In(loc).Zone()
 		b.WriteString(strconv.Itoa(offset) + " ")
 	}
+	cachedDay.Lock()
+	defer cachedDay.Unlock()
+	if day := now.UTC().Format(time.DateOnly); cachedDay.day != day {
+		offsetCache.Clear() // yesterday's answers
+		cachedDay.day = day
+	}
+	offsetCache.Store(key, b.String())
 	return b.String()
 }
 
@@ -440,15 +466,15 @@ func suggestCities(norm string, have []string, limit int) []string {
 		return have
 	}
 	var found []near
-	for i, c := range cities {
-		best := maxDist + 1
-		for _, k := range c.keys() {
-			if abs(len(k)-len(norm)) <= maxDist {
-				best = min(best, levenshtein(norm, k))
-			}
+	for _, k := range cityKeys {
+		if abs(len(k.key)-len(norm)) > maxDist {
+			continue
 		}
-		if best <= maxDist {
-			found = append(found, near{i, best})
+		d := levenshtein(norm, k.key)
+		if n := len(found); n > 0 && found[n-1].city == k.city {
+			found[n-1].dist = min(found[n-1].dist, d)
+		} else if d <= maxDist {
+			found = append(found, near{k.city, d})
 		}
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].dist < found[j].dist })

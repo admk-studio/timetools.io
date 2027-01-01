@@ -2,13 +2,18 @@ package server
 
 import (
 	"encoding/json"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/admk-studio/timetools.io/internal/tz"
 )
 
 var testInstant = time.Date(2024, 7, 16, 13, 41, 7, 0, time.UTC)
@@ -77,7 +82,7 @@ func TestCityHTML(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("content type = %q", ct)
 	}
-	for _, want := range []string{"<!doctype html>", "Tokyo", "Asia/Tokyo", "data-tz=\"Asia/Tokyo\""} {
+	for _, want := range []string{"<!doctype html>", "Tokyo", "Asia/Tokyo", "data-offset=\"32400\"", `<link rel="canonical" href="https://timetools.io/Asia/Tokyo">`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("html missing %q", want)
 		}
@@ -175,7 +180,7 @@ func TestSpecialEndpoints(t *testing.T) {
 	if _, body := get(t, s, "/version", curlUA, "*/*"); strings.TrimSpace(body) != "test" {
 		t.Errorf("/version = %q", body)
 	}
-	if _, body := get(t, s, "/", curlUA, "*/*"); !strings.Contains(body, "curl timetools.io/tokyo") {
+	if _, body := get(t, s, "/", curlUA, "*/*"); !strings.Contains(body, "curl -L timetools.io/tokyo") {
 		t.Errorf("root help missing examples:\n%s", body)
 	}
 	if _, body := get(t, s, "/", browserUA, htmlAccept); !strings.Contains(body, "<!doctype html>") {
@@ -244,6 +249,18 @@ func TestNegotiate(t *testing.T) {
 		// Unknown clients get text: mangled text in a browser beats
 		// HTML soup in a terminal.
 		{"SomeNewTool/1.0", "*/*", "", formatText},
+		// Search engines and link previews get the page.
+		{"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", "*/*", "", formatHTML},
+		{"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "", "", formatHTML},
+		{"facebookexternalhit/1.1", "*/*", "", formatHTML},
+		{"Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "*/*", "", formatHTML},
+		{"Twitterbot/1.0", "*/*", "format=text", formatText},
+		// So do none of the usual script clients.
+		{"HTTPie/3.2.2", "*/*", "", formatText},
+		{"Mozilla/5.0 (Windows NT 10.0; en-US) PowerShell/7.4.1", "*/*", "", formatText},
+		{"python-requests/2.32", "*/*", "", formatText},
+		{"node", "*/*", "", formatText},
+		{"", "", "", formatText},
 	}
 	for _, tt := range tests {
 		url := "/tokyo"
@@ -397,5 +414,79 @@ func TestCityHTMLLinks(t *testing.T) {
 	// The landing page links to city pages.
 	if _, body := get(t, s, "/", browserUA, htmlAccept); !strings.Contains(body, `href="/Asia/Tokyo"`) {
 		t.Error("landing page missing city links")
+	}
+}
+
+func TestDataHeaders(t *testing.T) {
+	s := testServer(t)
+	for _, tc := range []struct{ path, accept string }{
+		{"/unix", "*/*"}, {"/utc", "*/*"}, {"/tokyo", "*/*"}, {"/tokyo", "application/json"},
+		{"/", "*/*"}, {"/zones", "*/*"}, {"/tokio", "*/*"}, {"/tokio", "application/json"},
+	} {
+		resp, _ := get(t, s, tc.path, curlUA, tc.accept)
+		for name, want := range map[string]string{
+			"Cache-Control": "no-store", "Vary": "Accept, User-Agent", "Access-Control-Allow-Origin": "*",
+		} {
+			if got := resp.Header.Get(name); got != want {
+				t.Errorf("%s (%s): %s = %q, want %q", tc.path, tc.accept, name, got, want)
+			}
+		}
+	}
+	if resp, _ := get(t, s, "/tokyo", browserUA, htmlAccept); resp.Header.Get("Vary") != "Accept, User-Agent" {
+		t.Errorf("page Vary = %q", resp.Header.Get("Vary"))
+	}
+}
+
+// Every canonical address must lead to the page that names it.
+func TestCanonicalAddresses(t *testing.T) {
+	s := testServer(t)
+	s.limiter = newLimiter(1e9, 1e9, time.Now)
+	canonical := regexp.MustCompile(`<link rel="canonical" href="https://timetools\.io([^"]*)">`)
+	queries := tz.Names()
+	for _, z := range tz.Zones() {
+		queries = append(queries, z.Name)
+	}
+	queries = append(queries, "utc+5:30", "gmt-3", "nyc/london/tokyo", "etc/gmt+5", "us/pacific", "europe/amsterdam")
+	for _, q := range queries {
+		if q == "utc" {
+			continue // the bare timestamp, not a page
+		}
+		_, body := get(t, s, "/"+url.PathEscape(q), browserUA, htmlAccept)
+		if strings.Contains(q, "/") {
+			_, body = get(t, s, "/"+q, browserUA, htmlAccept)
+		}
+		m := canonical.FindStringSubmatch(body)
+		if m == nil {
+			t.Errorf("%s: no canonical address", q)
+			continue
+		}
+		path := html.UnescapeString(m[1])
+		resp, again := get(t, s, path, browserUA, htmlAccept)
+		if resp.StatusCode != 200 {
+			t.Errorf("%s: canonical %s answers %d", q, path, resp.StatusCode)
+			continue
+		}
+		if m2 := canonical.FindStringSubmatch(again); m2 == nil || m2[1] != m[1] {
+			t.Errorf("%s: canonical %s names another address", q, path)
+		}
+	}
+}
+
+func TestTooManyPlacesExplained(t *testing.T) {
+	s := testServer(t)
+	path := "/" + strings.Repeat("tokyo/", 10) + "tokyo"
+	if _, body := get(t, s, path, curlUA, "*/*"); !strings.Contains(body, "That is 11 places") {
+		t.Errorf("text: %s", body)
+	}
+	_, body := get(t, s, path, curlUA, "application/json")
+	var v struct {
+		Error         string
+		Places, Limit int
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil || v.Places != 11 || v.Limit != 10 {
+		t.Errorf("json: %s (%v)", body, err)
+	}
+	if _, body := get(t, s, path, browserUA, htmlAccept); !strings.Contains(body, "up to 10 places") {
+		t.Errorf("html does not explain the limit")
 	}
 }

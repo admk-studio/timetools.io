@@ -48,6 +48,7 @@ func (s *Server) handleConverter(w http.ResponseWriter, r *http.Request) {
 	d := s.pageBase("Time Zone Converter — "+s.cfg.BaseURL,
 		"Convert a date and time between cities and time zones. See the time difference, date changes and daylight saving adjustments, and share your conversion.")
 	d.Converter = c
+	d.Canonical = s.pageURL("/timezone-converter")
 	fail := func(status int, message string) {
 		c.Error = message
 		s.renderPageStatus(w, status, "converter", d)

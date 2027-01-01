@@ -3,6 +3,10 @@
 <p class="tagline">that didn't work</p>
 
 <section>
+  {{if .Limit}}
+  <h3>Too many places at once</h3>
+  <p>One address compares up to {{.Limit}} places. Split the list over two addresses.</p>
+  {{else}}
   <h3>No place called “{{.Query}}”</h3>
   {{if .Suggestions}}
   <p>Did you mean:</p>
@@ -13,6 +17,7 @@
   </div>
   {{else}}
   <p>Try a city name (<code>/tokyo</code>), an IANA zone (<code>/europe/paris</code>), an abbreviation (<code>/pst</code>) or an offset (<code>/utc+5:30</code>).</p>
+  {{end}}
   {{end}}
 </section>
 {{template "foot" .}}{{end}}

@@ -34,6 +34,8 @@ type pageData struct {
 	Cities      []cityView
 	Query       string
 	Suggestions []string
+	Limit       int    // error page: most places one address can compare
+	Canonical   string // address search engines should keep for this page
 	Converter   *converterData
 	Country     string     // single-city pages: the zone's country
 	Related     []zoneLink // single-city pages: other zones in that country
@@ -45,14 +47,15 @@ type zoneLink struct {
 	Label string
 }
 
-// cityView is one city pre-formatted for the template. TZ is set when
-// the browser's Intl API can handle the zone name; otherwise the clock
-// falls back to OffsetSecs.
+// cityView is one city pre-formatted for the template. The clock on the
+// page runs on OffsetSecs and, from NextAt (unix seconds) on, NextOffset.
+// It never asks the browser for zone rules, which are often out of date.
 type cityView struct {
 	Name       string
 	Zone       string
-	TZ         string
 	OffsetSecs int
+	NextAt     int64
+	NextOffset int
 	Time       string
 	Date       string
 	Offset     string
@@ -82,9 +85,39 @@ func (s *Server) pageBase(title, desc string) pageData {
 	}
 }
 
+// pageURL is the public address of a path on this site.
+func (s *Server) pageURL(path string) string {
+	scheme := "https://"
+	if strings.Contains(s.cfg.BaseURL, ":") { // a port: somebody's own machine
+		scheme = "http://"
+	}
+	return scheme + s.cfg.BaseURL + path
+}
+
+// cityPath is the one address for a place that can be written in several
+// ways: the zone name when the place is the zone's own city ("/tokyo" is
+// "/Asia/Tokyo"), the city's name otherwise ("/miami").
+func cityPath(c render.City) string {
+	if c.Zone == "UTC" {
+		return "/gmt" // "/utc" is the bare timestamp, not a page
+	}
+	if z := c.Zone[strings.LastIndexByte(c.Zone, '/')+1:]; z != c.Zone &&
+		strings.ReplaceAll(z, "_", " ") == c.Name {
+		return "/" + c.Zone
+	}
+	return nameSegment(c)
+}
+
+// nameSegment is a place's name as a path segment, such as "/new_york".
+func nameSegment(c render.City) string {
+	return "/" + url.PathEscape(strings.ToLower(strings.ReplaceAll(tz.ASCII(c.Name), " ", "_")))
+}
+
 func (s *Server) landingData() pageData {
-	return s.pageBase(s.cfg.BaseURL+" — time from your terminal",
-		"A curl-able world clock: current time, time zones, DST changes and sunrise for any city.")
+	d := s.pageBase(s.cfg.BaseURL+" — time from your terminal",
+		"A curl-able world clock: current time, time zones, DST changes and sunrise for cities and time zones worldwide.")
+	d.Canonical = s.pageURL("/")
+	return d
 }
 
 func (s *Server) citiesData(cities []render.City) pageData {
@@ -111,6 +144,14 @@ func (s *Server) citiesData(cities []render.City) pageData {
 			"Current local time in "+strings.Join(names, ", ")+", side by side: UTC offsets, time differences, daylight saving status and the next clock changes.")
 	}
 	d.Cities = views
+	if len(cities) == 1 {
+		d.Canonical = s.pageURL(cityPath(cities[0]))
+	} else {
+		for _, c := range cities {
+			d.Canonical += nameSegment(c)
+		}
+		d.Canonical = s.pageURL(d.Canonical)
+	}
 	return d
 }
 
@@ -142,10 +183,8 @@ func newCityView(c render.City) cityView {
 	if c.Zone == "America/New_York" {
 		v.Convert += "&to=London"
 	}
-	// Browsers' Intl API understands IANA names and plain "UTC", but not
-	// our synthetic fixed-offset names.
-	if strings.Contains(c.Zone, "/") || c.Zone == "UTC" {
-		v.TZ = c.Zone
+	if c.Next != nil {
+		v.NextAt, v.NextOffset = c.Next.At.Unix(), c.Next.After
 	}
 	if name, _ := c.Now.Zone(); name != "" && name[0] != '+' && name[0] != '-' && name != c.Zone {
 		v.Abbrev = name
@@ -159,8 +198,8 @@ func newCityView(c render.City) cityView {
 	if c.Sun != nil {
 		switch c.Sun.K {
 		case solar.Normal:
-			v.Sunrise = c.Sun.Rise.Format("15:04")
-			v.Sunset = c.Sun.Set.Format("15:04")
+			v.Sunrise = c.Sun.Rise.Add(30 * time.Second).Format("15:04") // nearest minute
+			v.Sunset = c.Sun.Set.Add(30 * time.Second).Format("15:04")
 			v.Daylight = formatDaylight(c.Sun.Daylight())
 		case solar.MidnightSun:
 			v.Daylight = "midnight sun — no sunset today"
@@ -216,6 +255,7 @@ func (s *Server) renderPage(w http.ResponseWriter, name string, data pageData) {
 func (s *Server) renderPageStatus(w http.ResponseWriter, status int, name string, data pageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Vary", "Accept, User-Agent")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	// Everything is inlined and the pages make no outbound requests.

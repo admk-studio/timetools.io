@@ -160,16 +160,24 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 
 func (s *Server) writeText(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	setDataHeaders(w)
 	w.WriteHeader(status)
 	fmt.Fprint(w, body)
 }
 
+// setDataHeaders marks an answer for programs: never stored, because it is
+// out of date a second later; different per client at the same address; and
+// readable by scripts on other sites.
+func setDataHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept, User-Agent")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
 func (s *Server) writeJSON(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	// The JSON endpoint is an API; let pages on other origins call it.
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	setDataHeaders(w)
 	w.WriteHeader(status)
 	w.Write(append(body, '\n'))
 }

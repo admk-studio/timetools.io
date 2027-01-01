@@ -124,7 +124,7 @@ func resolvePath(path string) ([]tz.Place, error) {
 	}
 	segments := strings.Split(path, "/")
 	if len(segments) > maxCities {
-		return nil, fmt.Errorf("too many places: %d is more than %d", len(segments), maxCities)
+		return nil, tooManyError(len(segments))
 	}
 	places := make([]tz.Place, len(segments))
 	for i, seg := range segments {
@@ -158,7 +158,30 @@ func (s *Server) respondCities(w http.ResponseWriter, r *http.Request, cities []
 	}
 }
 
+// tooManyError is how many places one request asked for.
+type tooManyError int
+
+func (e tooManyError) Error() string {
+	return fmt.Sprintf("too many places: %d is more than %d", int(e), maxCities)
+}
+
 func (s *Server) respondNotFound(w http.ResponseWriter, r *http.Request, err error) {
+	var tooMany tooManyError
+	if errors.As(err, &tooMany) {
+		switch negotiate(r) {
+		case formatJSON:
+			s.writeJSON(w, http.StatusNotFound, []byte(fmt.Sprintf(
+				`{"error":"too many places","places":%d,"limit":%d}`, int(tooMany), maxCities)))
+		case formatHTML:
+			d := s.errorData("", nil)
+			d.Title = "Too many places — " + s.cfg.BaseURL
+			d.Limit = maxCities
+			s.renderPageStatus(w, http.StatusNotFound, "error", d)
+		default:
+			s.writeText(w, http.StatusNotFound, render.TooManyText(int(tooMany), maxCities, s.options(r)))
+		}
+		return
+	}
 	var nf *tz.NotFoundError
 	query, suggestions := rawPath(r), []string(nil)
 	if errors.As(err, &nf) {

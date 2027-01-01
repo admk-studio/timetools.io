@@ -46,3 +46,27 @@ for (const scenario of [
     assert.equal(date.textContent, scenario.afterDate);
   });
 }
+
+test('a clock change while the page is open', () => {
+  const change = Date.parse('2027-03-14T10:00:00Z') / 1000; // Los Angeles springs forward
+  const values = { 'data-offset': '-28800', 'data-next-at': String(change), 'data-next-offset': '-25200' };
+  let instant = (change - 1) * 1000;
+  let tick;
+  const clock = {
+    textContent: '', hasAttribute: () => false,
+    getAttribute: name => values[name] ?? null,
+    parentElement: { querySelector: () => null },
+  };
+  class ControlledDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [instant])); }
+  }
+  vm.runInNewContext(script, {
+    Date: ControlledDate, Intl,
+    document: { querySelectorAll: () => [clock] },
+    setInterval: callback => { tick = callback; },
+  });
+  assert.equal(clock.textContent, '01:59:59');
+  instant = change * 1000;
+  tick();
+  assert.equal(clock.textContent, '03:00:00');
+});

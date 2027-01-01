@@ -20,6 +20,15 @@ var cliAgents = []string{
 	"python-requests", "python-urllib", "go-http-client", "okhttp", "xh/",
 }
 
+// pageAgents are search engines and link previews. They want the page a
+// browser gets, whatever their Accept header says.
+var pageAgents = []string{
+	"googlebot", "google-inspectiontool", "bingbot", "bingpreview", "duckduckbot",
+	"applebot", "yandexbot", "baiduspider", "facebookexternalhit", "twitterbot",
+	"linkedinbot", "slackbot", "discordbot", "telegrambot", "whatsapp",
+	"redditbot", "mastodon", "pinterestbot",
+}
+
 // negotiate picks the response format. Explicit ?format= wins, then the
 // Accept header, then the user agent. When in doubt we answer in text:
 // a browser mis-rendering text is a curiosity, a terminal full of HTML
@@ -40,6 +49,11 @@ func negotiate(r *http.Request) format {
 	}
 
 	ua := strings.ToLower(r.Header.Get("User-Agent"))
+	for _, agent := range pageAgents {
+		if strings.Contains(ua, agent) {
+			return formatHTML
+		}
+	}
 	for _, agent := range cliAgents {
 		if strings.Contains(ua, agent) {
 			return formatText
